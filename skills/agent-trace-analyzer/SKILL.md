@@ -25,6 +25,10 @@ the user's working directory, so always call the script by its full path
   it as the user speaking, and non-user threads are skipped. Reasoning appears only if it is
   readable text, since encrypted reasoning cannot be analyzed.
 
+Claude Code records harness messages (task notifications, other agents, compaction summaries,
+reminders) under the user's role. The script leaves them out and reports how many, keeps skill
+bodies labeled as injected, and recovers messages the user typed while the agent was busy.
+
 Run one source at a time. To analyze both, run twice and report them separately.
 
 **The questions are the product.** The bundled ones are examples: use them as options when they
@@ -47,6 +51,10 @@ because the useful questions are specific to their project and what they want to
   it. When analyzing the *other* agent's transcripts, do **not** pass `--exclude-current`, or
   it will skip an unrelated session.
 - **Never upload without an explicit yes** that names what is being sent (see step 4).
+- **Archives and other people's transcripts.** If the traces did not come from this user's
+  machine (an archive, a shared folder, a colleague's account), say whose they appear to be and
+  confirm that person agreed to the upload. Extract an archive into a new, empty temp directory
+  after listing its contents, pass the directory as a path, and do not pass `--exclude-current`.
 - Do not read transcripts yourself and echo them back. Work from the script's output.
 
 ## Workflow
@@ -90,7 +98,9 @@ because the useful questions are specific to their project and what they want to
      interrupted tool call, a permission denial).
 
 3. **Dry run.** `python3 <skill-dir>/scripts/analyze_traces.py --dry-run --exclude-current <scope flags>`.
-   Shows sessions, message counts and sizes, and sends nothing.
+   Shows totals per project, every session, what was skipped or left out, and how much would be
+   uploaded. It sends nothing. With the same `--out` as earlier runs it also shows what is
+   already answered.
 
 4. **Get consent.** Say plainly: *"This uploads N sessions from <projects> (about X MB,
    including your prompts, file contents and tool output) to OpenRouter and LangChain's
@@ -99,16 +109,30 @@ because the useful questions are specific to their project and what they want to
    a bigger or different set of sessions.
 
 5. **Small batch first.** Run with `--limit 3 --yes --report report.md`. Read the evidence.
+   Use the same `--out` for the full run so these sessions are not uploaded again.
    If answers look like misfires, fix the question wording and rerun before the full run.
    Iterating on wording is normal, and the first draft of a question is usually too loose.
 
-6. **Full run, then report.** Summarize in the user's terms, not raw JSON:
+6. **Full run, then report.** The `--report` file starts with counts and a ranked table
+   (`--rank-by QUESTION_ID` changes the order). Summarize in the user's terms, not raw JSON:
    - rank sessions by the metric they care about
    - show the quoted evidence with its location (`msg 39 · line 412 · 2026-12-06 10:21`)
-   - flag low-confidence answers (`confidence` under about 0.6) and answers with no evidence
+   - say which answers are unverified: a score above 0.5 with no quote cannot be checked
+   - read each quote before repeating it. A quote is the passage raven-1 pointed to and may not
+     support the answer; say so when it does not
+   - treat probabilities near 0.5, or a `confidence` under about 0.6 where present, as unsure
    - offer to open the exact spot: `sed -n '412p' <transcript>`
    - say what the numbers are: `noul` is a probability, `score` is a 0-based expected level,
      so 0.97 on a 4-level scale is "almost level 1", not "97% angry"
+
+## Long sessions
+
+One answer per session saturates: a long session almost always contains some error, so it
+cannot separate one slip from twenty. `--turns N` judges each run of N user messages on its own.
+Try `--turns 5`. It makes many more requests, so dry run it and get consent for that run.
+Segments do not overlap: a correction is counted in the segment it opens, so the work being
+corrected may sit in the segment before. Questions about a whole task, such as `task_completed`,
+are better asked per session.
 
 ## When the questions are about things to remember
 
@@ -140,7 +164,10 @@ python3 <skill-dir>/scripts/analyze_traces.py [paths...]
   --exclude-current    --exclude SESSION_ID_PREFIX
   --no-thinking        --no-redact     --no-evidence
   --show 2             --concurrency 4
+  --turns N                             judge every N user messages separately
+  --rank-by QUESTION_ID                 order of the report
   --out raven_results.jsonl   --report report.md
+  --fresh                               re-upload even if --out already has the answer
   --dry-run            --yes
 ```
 
@@ -152,7 +179,9 @@ python3 <skill-dir>/scripts/analyze_traces.py [paths...]
 - Terminal: each answer, its top evidence quotes, and where they came from; then an aggregate.
 - `--out` JSONL: per session, `answers[question]` with the value, `probabilities`, `confidence`
   and `evidence[].where[]` = `{message, role, block, line, timestamp, quote}`.
-- `--report` Markdown: a readable per-session summary.
+- `--report` Markdown: counts, a ranked table, then each session's quotes.
+- Rerunning with the same `--out` reuses answers for unchanged sessions and questions, so an
+  interrupted or partly failed run can simply be run again.
 
 ## Notes
 
@@ -168,5 +197,6 @@ python3 <skill-dir>/scripts/analyze_traces.py [paths...]
   LangChain's docs; OpenRouter's own data policies also apply.
 - Request limit is 40 MB and 1-10 questions. Subagent (sidechain) transcripts are skipped.
 - Evidence can be missing for some answers, such as scores. Say so rather than inventing a reason.
-- Redaction is pattern based (common key formats, `Bearer ...`, `*_KEY=...`). It is a safety
+- Redaction is pattern based (common key formats, `Bearer ...`, `*_KEY=...`, JWTs, passwords
+  inside URLs, email addresses). It is a safety
   net, not a guarantee. Evidence offsets refer to the redacted text that was sent.

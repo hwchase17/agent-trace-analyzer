@@ -43,11 +43,14 @@ python3 skills/agent-trace-analyzer/scripts/analyze_traces.py --source codex --d
 python3 skills/agent-trace-analyzer/scripts/analyze_traces.py --questions perceived_error --since 7d --limit 5 --exclude-current
 ```
 
+Answers already in `--out` are reused, so reruns upload only what is new. `--turns N` judges every
+N user messages separately, which shows where in a long session things went wrong.
+
 ## Privacy: read this
 
 - Running it **uploads your transcripts** (prompts, file contents, tool output) to OpenRouter and
   LangChain's raven-1 service (US). It asks for confirmation first.
-- Common API key and token patterns are redacted before upload. This is a safety net, not a
+- Common API key and token patterns, URL passwords and email addresses are redacted before upload. This is a safety net, not a
   guarantee: passwords in prose, customer data and proprietary code are not caught.
 - The running session is excluded with `--exclude-current` (the newest transcript for that source).
 - Result files (`raven_results*.jsonl`, `report*.md`) contain quotes from your sessions. Keep them
