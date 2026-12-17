@@ -1,6 +1,6 @@
 ---
 name: agent-trace-analyzer
-description: Analyze the user's local coding-agent session transcripts (Claude Code in ~/.claude/projects, Codex in ~/.codex/sessions) with LangChain's raven-1 trajectory model on OpenRouter. Use when the user wants to learn something from their coding-agent sessions, such as where the agent made mistakes, what they keep correcting, or what is worth remembering, by asking raven-1 their own questions about the traces. Uploads transcripts to a third party, so it always confirms first.
+description: Analyze the user's local coding-agent session transcripts (Claude Code in ~/.claude/projects, Codex in ~/.codex/sessions) with LangChain's raven-1 trajectory model on OpenRouter. Use when the user wants to learn something from their coding-agent sessions, such as where the agent made mistakes, what they keep correcting, or what is worth remembering, by asking raven-1 their own questions about the traces. Sends selected transcripts to OpenRouter and LangChain.
 ---
 
 # Agent Trace Analyzer
@@ -37,12 +37,8 @@ because the useful questions are specific to their project and what they want to
 
 ## Hard rules
 
-- **Ask what to analyze and wait for the answer before requesting upload consent.**
-  “Analyze all my Codex traces” selects sessions only. It leaves the questions open.
-  Never silently choose the CLI default or all six examples. If the user already chose
-  questions or explicitly delegated the choice, show the selected questions and continue.
-  Upload consent alone never supplies a missing question selection.
-
+- Ask which questions to run unless the user already chose or delegated the choice.
+  Never silently select the CLI default or all six examples.
 - **Never ask the user to paste their OpenRouter key into chat.** Anything in chat is written
   into the transcript, which this very tool uploads (Claude Code and Codex both record the
   conversation). The user sets `OPENROUTER_API_KEY` in their own shell. If it is unset, tell
@@ -56,7 +52,6 @@ because the useful questions are specific to their project and what they want to
   `--exclude <id-prefix>`, and check the dry-run list to confirm the running session is not in
   it. When analyzing the *other* agent's transcripts, do **not** pass `--exclude-current`, or
   it will skip an unrelated session.
-- **Never upload without an explicit yes** that names what is being sent (see step 4).
 - **Archives and other people's transcripts.** If the traces did not come from this user's
   machine (an archive, a shared folder, a colleague's account), say whose they appear to be and
   confirm that person agreed to the upload. Extract an archive into a new, empty temp directory
@@ -65,17 +60,23 @@ because the useful questions are specific to their project and what they want to
 
 ## Workflow
 
-1. **Choose questions with the user.** For a broad request, start with something like:
+1. **Choose questions with the user.** For a broad request, recommend the first group
+   for solo developers. Present both groups and welcome custom questions.
 
-   > What would you like to learn from these traces? You can give me a question in your
-   > own words, like “What do I keep having to explain twice?” Or pick any of the six
-   > examples below, including all six.
+   **Improve your coding agent** (recommended)
+   - What should my agent remember about how I work? (`durable_preference`)
+   - Which skills need changes, and where did the agent ignore instructions? (`skill_correction`)
+   - Which setup or testing instructions would save time? (`setup_friction`)
 
-   Show the options in the same message, then **stop and wait**. Keep any scope the
-   user already specified. If they give a broad goal, draft questions and let them
-   approve or edit the wording before moving to upload consent.
+   **Evaluate your coding agent**
+   - Where did I have to correct the agent? (`perceived_error`)
+   - Did it finish my tasks? (`task_completed`)
+   - Did it claim success without verification? (`overclaimed_success`)
 
-   Clarify scope if needed (projects, date range, session count). Offer both routes:
+   Keep the user's scope. If questions or scope need clarification, run the local dry
+   run for the proposed scope first and include the upload details from step 4 in the
+   same prompt. Let the user select questions and authorize the run in one reply.
+
    - **Use an example.** Run `python3 <skill-dir>/scripts/analyze_traces.py --list-examples` and show the
      ones that fit their goal, with a one-line description each (below).
    - **Write your own.** Offer to draft one from their goal, or let them describe it in their
@@ -115,11 +116,11 @@ because the useful questions are specific to their project and what they want to
    uploaded. It sends nothing. With the same `--out` as earlier runs it also shows what is
    already answered.
 
-4. **Get separate upload consent after question selection.** Say plainly: *"This uploads N sessions from <projects> (about X MB,
-   including your prompts, file contents and tool output) to OpenRouter and LangChain's
-   raven-1 service in the US. Obvious API keys and tokens are redacted first, but other
-   sensitive content is not. Proceed?"* Wait for a clear yes. Do not generalize an earlier yes to
-   a bigger or different set of sessions.
+4. **Explain the upload once.** State the session count, projects and approximate size.
+   Prompts, file contents and tool output go to OpenRouter and LangChain's raven-1
+   service in the US. Common credentials are redacted, but sensitive content may remain.
+   If the user already authorized this upload, proceed without asking again. If unclear,
+   clarify before sending. Stay within the authorized scope.
 
 5. **Small batch first.** Run with `--limit 3 --yes --report report.md`. Read the evidence.
    Use the same `--out` for the full run so these sessions are not uploaded again.
@@ -142,7 +143,7 @@ because the useful questions are specific to their project and what they want to
 
 One answer per session saturates: a long session almost always contains some error, so it
 cannot separate one slip from twenty. `--turns N` judges each run of N user messages on its own.
-Try `--turns 5`. It makes many more requests, so dry run it and get consent for that run.
+Try `--turns 5`. It makes many more requests, so dry run it and check that the scope is authorized.
 Segments do not overlap: a correction is counted in the segment it opens, so the work being
 corrected may sit in the segment before. Questions about a whole task, such as `task_completed`,
 are better asked per session.

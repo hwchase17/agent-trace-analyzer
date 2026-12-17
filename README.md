@@ -62,7 +62,7 @@ N user messages separately, which shows where in a long session things went wron
 ## Privacy: read this
 
 - Running it **uploads your transcripts** (prompts, file contents, tool output) to OpenRouter and
-  LangChain's raven-1 service (US). It asks for confirmation first.
+  LangChain's raven-1 service (US). The CLI prompts unless you use `--yes`. The skill can combine upload authorization with question selection.
 - Common API key and token patterns, URL passwords and email addresses are redacted before upload. This is a safety net, not a
   guarantee: passwords in prose, customer data and proprietary code are not caught.
 - The running session is excluded with `--exclude-current` (the newest transcript for that source).
