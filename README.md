@@ -9,15 +9,28 @@ setup steps are worth adding to my `CLAUDE.md` / `AGENTS.md`?*
 
 ## Install
 
-**Claude Code** (plugin):
+### Claude Code
+
 ```
 /plugin marketplace add hwchase17/agent-trace-analyzer
 /plugin install agent-trace-analyzer@agent-trace-analyzer
 ```
 Or copy `skills/agent-trace-analyzer/` into `~/.claude/skills/`.
 
-**Codex**: copy `skills/agent-trace-analyzer/` into `~/.codex/skills/`. (A `.codex-plugin/`
-manifest is included but has not been tested; check Codex's current plugin docs.)
+### Codex
+
+Run both commands in your terminal, outside the Codex chat. The first adds the
+marketplace and the second installs the plugin.
+
+```bash
+codex plugin marketplace add hwchase17/agent-trace-analyzer
+codex plugin add agent-trace-analyzer@agent-trace-analyzer
+```
+
+After setting the OpenRouter key below, start a new Codex session from that same terminal.
+
+For a manual install, copy the `skills/agent-trace-analyzer/` directory from this
+repository into `~/.codex/skills/`.
 
 ## Set up
 
