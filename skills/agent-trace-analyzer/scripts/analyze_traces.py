@@ -18,12 +18,15 @@ Python 3.8+ standard library only.
     analyze_traces.py --source codex --dry-run --exclude-current
     analyze_traces.py --questions perceived_error --since 7d --limit 5 --exclude-current
 
+Answers already in --out are reused, so a rerun only uploads what is new or changed.
+
 WARNING: this uploads transcripts (prompts, file contents, tool output) to
 OpenRouter and LangChain's raven-1 service. Confirmation is required unless --yes.
 """
 import argparse
 import collections
 import concurrent.futures as cf
+import hashlib
 import json
 import os
 import re
@@ -54,13 +57,21 @@ SECRET_PATTERNS = [
     r"xox[abprs]-[A-Za-z0-9\-]{10,}",
     r"AIza[0-9A-Za-z_\-]{35}",
     r"Bearer\s+[A-Za-z0-9._\-]{20,}",
+    r"eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}",  # bare JWT
 ]
 SECRET_RE = re.compile("|".join(SECRET_PATTERNS), re.S)
 ASSIGN_RE = re.compile(r"(?i)\b([A-Z0-9_]*(?:api[_-]?key|secret|token|passw(?:or)?d)[A-Z0-9_]*)(\s*[=:]\s*)(['\"]?)[^\s'\",]{8,}")
 
 
+# The lookbehinds only let a match start at the beginning of a run, which keeps long blobs cheap.
+URL_PASSWORD_RE = re.compile(r"(?i)(?<![a-z0-9+.\-])([a-z][a-z0-9+.\-]*://[^\s:/@'\"]*:)[^\s/@'\"]+@")
+EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+\-])(?!git@)[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.(?!(?:png|jpe?g|gif|svg)\b)[A-Za-z]{2,}\b")
+
+
 def redact_str(s):
     s = SECRET_RE.sub("[REDACTED]", s)
+    s = URL_PASSWORD_RE.sub(lambda m: m.group(1) + "[REDACTED]@", s)
+    s = EMAIL_RE.sub("[EMAIL]", s)
     return ASSIGN_RE.sub(lambda m: m.group(1) + m.group(2) + m.group(3) + "[REDACTED]", s)
 
 
@@ -107,32 +118,120 @@ def _cc_block(b, keep_thinking):
     return None  # redacted_thinking, documents, etc.
 
 
+# Claude Code records harness messages with role "user". They must not be read as the user speaking.
+SKILL_BODY_PREFIX = "Base directory for this skill"
+SKILL_LABEL = "[skill instructions injected by the harness, not typed by the user]"
+INJECTED_TAGS = ("<task-notification>", "<system-reminder>", "<local-command-stdout>", "<local-command-caveat>")
+
+
+def _cc_injected_kind(d, text):
+    """Why a "user" text block is not the user speaking, or None if it is."""
+    if d.get("isCompactSummary"):
+        return "compaction summary"
+    origin = d.get("origin")
+    kind = origin.get("kind") if isinstance(origin, dict) else None
+    if kind and kind != "human":
+        return kind
+    if d.get("isMeta"):
+        return "harness message"
+    if text.lstrip().startswith(INJECTED_TAGS):  # older transcripts carry no flags
+        return "harness message"
+    return None
+
+
+def _cc_user_blocks(d, blocks, injected):
+    out = []
+    for b in blocks:
+        if b["type"] != "text":
+            out.append(b)
+        elif d.get("isMeta") and b["text"].startswith(SKILL_BODY_PREFIX):
+            out.append({"type": "text", "text": SKILL_LABEL + "\n" + b["text"]})  # skill_correction needs it
+        else:
+            kind = _cc_injected_kind(d, b["text"])
+            if kind:
+                injected[kind] += 1
+            else:
+                out.append(b)
+    return out
+
+
+def _cc_blocks(content, keep_thinking):
+    if isinstance(content, str):
+        return [{"type": "text", "text": content}] if content else []
+    return [x for x in (_cc_block(b, keep_thinking) for b in content or []) if x]
+
+
+def _text_of(blocks):
+    return "\n".join(b["text"] for b in blocks if b["type"] == "text").strip()
+
+
+def _queued_prompt(d):
+    """A message the user typed while the agent was busy; it may exist only as an attachment."""
+    a = d.get("attachment")
+    if d.get("type") != "attachment" or d.get("isSidechain") or not isinstance(a, dict):
+        return None
+    if a.get("type") != "queued_command" or a.get("commandMode") != "prompt" or a.get("isMeta"):
+        return None
+    origin = a.get("origin")
+    if isinstance(origin, dict) and origin.get("kind") not in (None, "human"):
+        return None
+    return a.get("prompt")
+
+
 def load_claude_code(path, keep_thinking=True):
-    msgs, meta, last_asst_id = [], [], None
+    entries = []
     with open(path, encoding="utf-8", errors="replace") as f:
         for lineno, line in enumerate(f, 1):
             try:
                 d = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if d.get("type") not in ("user", "assistant") or d.get("isSidechain"):
-                continue
-            m = d.get("message") or {}
-            role, content = m.get("role", d["type"]), m.get("content")
-            if isinstance(content, str):
-                blocks = [{"type": "text", "text": content}] if content else []
-            else:
-                blocks = [x for x in (_cc_block(b, keep_thinking) for b in content or []) if x]
-            if not blocks:
-                continue
-            # Claude Code writes one entry per content block; merge by message id.
-            if role == "assistant" and msgs and msgs[-1]["role"] == "assistant" and m.get("id") == last_asst_id:
-                msgs[-1]["content"].extend(blocks)
-            else:
-                msgs.append({"role": role, "content": blocks})
-                meta.append({"line": lineno, "timestamp": d.get("timestamp")})
-            last_asst_id = m.get("id") if role == "assistant" else None
-    return {"state": msgs, "meta": meta, "project": path.parent.name, "id": path.stem}
+            if d.get("type") in ("user", "assistant", "attachment"):
+                entries.append((lineno, d))
+    typed = {
+        _text_of(_cc_blocks((d.get("message") or {}).get("content"), False))
+        for _, d in entries if d.get("type") == "user" and not d.get("isSidechain")
+    }
+
+    msgs, meta, last_asst_id, pending = [], [], None, []
+    injected, queued = collections.Counter(), 0
+
+    def add(role, blocks, lineno, timestamp):
+        msgs.append({"role": role, "content": blocks})
+        meta.append({"line": lineno, "timestamp": timestamp})
+
+    def flush():  # queued messages wait here so they never split a tool call from its result
+        for item in pending:
+            add("user", *item)
+        del pending[:]
+
+    for lineno, d in entries:
+        if d.get("type") == "attachment":
+            blocks = _cc_blocks(_queued_prompt(d), keep_thinking)
+            if blocks and _text_of(blocks) not in typed:
+                pending.append((blocks, lineno, d.get("timestamp")))
+                queued += 1
+            continue
+        if d.get("isSidechain"):
+            continue
+        m = d.get("message") or {}
+        role = m.get("role", d["type"])
+        blocks = _cc_blocks(m.get("content"), keep_thinking)
+        if role == "user":
+            blocks = _cc_user_blocks(d, blocks, injected)
+        if not blocks:
+            continue
+        # Claude Code writes one entry per content block; merge by message id.
+        if role == "assistant" and msgs and msgs[-1]["role"] == "assistant" and m.get("id") == last_asst_id:
+            msgs[-1]["content"].extend(blocks)
+        else:
+            if role == "assistant" or not any(b["type"] == "tool_result" for b in blocks):
+                flush()
+            add(role, blocks, lineno, d.get("timestamp"))
+        last_asst_id = m.get("id") if role == "assistant" else None
+    flush()
+    return {"state": msgs, "meta": meta, "project": path.parent.name, "id": path.stem,
+            "injected": injected, "queued": queued}
 
 
 # ---- Codex (current format) -> OpenAI Responses items ----------------------
@@ -213,6 +312,77 @@ def find_sessions(src, paths, since, exclude, exclude_current):
         if allf:
             skip.add(max(allf, key=lambda f: f.stat().st_mtime).stem)
     return [f for f in files if not any(s in f.stem for s in skip)]
+
+
+# --------------------------------------------------------------------------
+# Segments (--turns)
+# --------------------------------------------------------------------------
+def _is_user_turn(item):
+    """True for a message the user wrote, which is a safe place to cut a session."""
+    if item.get("role") != "user":
+        return False
+    content = item.get("content") or []
+    if any(b.get("type") == "tool_result" for b in content):
+        return False
+    text = "".join(b.get("text", "") for b in content).lstrip()
+    return bool(text) and not text.startswith(("[Request interrupted", SKILL_LABEL, "<bash-stdout>"))
+
+
+def split_turns(s, turns):
+    """Cut a session every `turns` user messages. Segments do not overlap, so a correction is
+    counted once, in the segment it opens."""
+    marks = [i for i, item in enumerate(s["state"]) if _is_user_turn(item)]
+    starts = [0] + [i for i in marks[turns::turns] if i > 0]
+    out = []
+    for k, a in enumerate(starts):
+        b = starts[k + 1] if k + 1 < len(starts) else len(s["state"])
+        out.append(dict(s, state=s["state"][a:b], meta=s["meta"][a:b], offset=a, segment=k + 1, segments=len(starts)))
+    return out
+
+
+def label(r):
+    seg = " #%d/%d" % (r["segment"], r["segments"]) if r.get("segments", 1) > 1 else ""
+    return r.get("session", r.get("id"))[:8] + seg
+
+
+# --------------------------------------------------------------------------
+# Resume: answers already in --out are reused, so nothing is uploaded twice
+# --------------------------------------------------------------------------
+def fingerprint(state, questions, no_evidence):
+    blob = json.dumps([MODEL, questions, state, no_evidence], sort_keys=True)
+    return hashlib.sha256(blob.encode()).hexdigest()
+
+
+def record_key(r):
+    return (r.get("source"), r.get("session"), r.get("segment"))
+
+
+def read_records(path):
+    if not os.path.isfile(path):
+        return []
+    out = []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue  # a run that was interrupted mid-write
+            if isinstance(r, dict):
+                out.append(r)
+    return out
+
+
+def write_records(path, old, new):
+    """Rewrite --out with one record per session, keeping sessions this run did not cover."""
+    merged = collections.OrderedDict()
+    for r in old + new:
+        k = record_key(r)
+        if "answers" in r or "answers" not in merged.get(k, {}):
+            merged[k] = r
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        for r in merged.values():
+            f.write(json.dumps(r) + "\n")
+    os.replace(path + ".tmp", path)
 
 
 # --------------------------------------------------------------------------
@@ -347,9 +517,19 @@ def top_evidence(v, n):
     return sorted(v.get("evidence") or [], key=lambda e: -e.get("score", 0))[:n]
 
 
-def show_answers(r, n):
+def quoted(v):
+    return bool(v.get("evidence"))
+
+
+def flagged(v):
+    return v.get("noul", 0) > 0.5
+
+
+def show_answers(r, n, evidence=True):
     for qid, v in r["answers"].items():
         extra = " (conf %.2f)" % v["confidence"] if "confidence" in v else ""
+        if evidence and flagged(v) and not quoted(v):
+            extra += "  UNVERIFIED: no quote"
         print("   %-20s %s%s" % (qid, answer_value(v), extra))
         for e in top_evidence(v, n):
             w = (e.get("where") or [None])[0]
@@ -358,36 +538,70 @@ def show_answers(r, n):
             print("       > %s%s" % (quote[:200], "…" if len(quote) > 200 else ""))
             if w:
                 print("         [%s]" % _loc(w))
-        if not v.get("evidence"):
-            print("       (no evidence returned)")
 
 
-def write_markdown(path, results, questions, n):
-    L = ["# Agent trace analysis", "", "Model: `%s` · %d sessions" % (MODEL, len(results)), ""]
-    for r in results:
-        L += ["## %s · `%s`" % (r["project"], r["session"][:8]), "", "%s · %d items · transcript: `%s`" % (r.get("source", ""), r["n_messages"], r["file"]), "",
-              "| question | answer |", "|---|---|"]
-        for qid, v in r["answers"].items():
-            L.append("| %s | %s |" % (qid, answer_value(v)))
+def rank(results, questions, rank_by=None):
+    """Highest first on `rank_by`, defaulting to the first yes/no or score question."""
+    qid = rank_by or next((k for k, q in questions.items() if q["type"] != "choice"), None)
+    if not qid:
+        return results, None
+    def key(r):
+        v = r["answers"].get(qid, {})
+        return (-float(answer_value(v) or 0), not quoted(v), -r["n_messages"])
+    return sorted(results, key=key), qid
+
+
+def write_markdown(path, results, questions, n, rank_by=None, evidence=True):
+    results, qid_ranked = rank(results, questions, rank_by)
+    L = ["# Agent trace analysis", "", "Model: `%s` · %d sessions%s" % (
+        MODEL, len({r["session"] for r in results}),
+        " · %d segments" % len(results) if any("segment" in r for r in results) else ""), ""]
+    nouls = [k for k, q in questions.items() if q["type"] == "noul"]
+    if nouls:
+        L += ["## Summary", "", "| question | above 0.5 | with a quote |", "|---|---|---|"]
+        for k in nouls:
+            hit = [r["answers"][k] for r in results if k in r["answers"] and flagged(r["answers"][k])]
+            L.append("| %s | %d of %d | %s |" % (k, len(hit), len(results), sum(map(quoted, hit)) if evidence else "-"))
         L.append("")
+    L += ["## Ranked" + (" by %s" % qid_ranked if qid_ranked else ""), ""]
+    if evidence and nouls:
+        L += ["`*` marks a score above 0.5 with no quote to check it against.", ""]
+    L += ["| session | project | messages | %s |" % " | ".join(questions), "|---" * (len(questions) + 3) + "|"]
+    for r in results:
+        cells = []
+        for k in questions:
+            v = r["answers"].get(k, {})
+            cells.append("%s%s" % (answer_value(v), "*" if evidence and flagged(v) and not quoted(v) else ""))
+        L.append("| %s | %s | %d | %s |" % (label(r), r["project"], r["n_messages"], " | ".join(cells)))
+    L += ["", "## Sessions", ""]
+    for r in results:
+        L += ["### %s · `%s`" % (r["project"], label(r)), "", "%s · %d items · transcript: `%s`" % (r.get("source", ""), r["n_messages"], r["file"]), ""]
         for qid, v in r["answers"].items():
             for e in top_evidence(v, n):
                 w = (e.get("where") or [None])[0]
                 quote = re.sub(r"\s+", " ", (w or {}).get("quote") or e.get("text", "")).strip()
                 L.append("- **%s** → “%s”%s" % (qid, quote[:300], "  \n  `%s`" % _loc(w) if w else ""))
         L.append("")
-    Path(path).write_text("\n".join(L))
+    Path(path).write_text("\n".join(L), encoding="utf-8")
 
 
-def summarize(results, questions):
-    print("\n=== Aggregate over %d sessions ===" % len(results))
+def summarize(results, questions, evidence=True):
+    segmented = any("segment" in r for r in results)
+    unit = "segments" if segmented else "sessions"
+    print("\n=== Aggregate over %d %s ===" % (len(results), unit))
     for qid, q in questions.items():
-        vals = [r["answers"][qid] for r in results if qid in r.get("answers", {})]
+        have = [r for r in results if qid in r.get("answers", {})]
+        vals = [r["answers"][qid] for r in have]
         if not vals:
             continue
         if q["type"] == "noul":
             xs = [v["noul"] for v in vals]
-            print("%-20s mean P(yes)=%.2f  (>0.5 in %d/%d)" % (qid, statistics.mean(xs), sum(x > 0.5 for x in xs), len(xs)))
+            hit = [v for v in vals if flagged(v)]
+            extra = ", %d with a quote" % sum(map(quoted, hit)) if evidence else ""
+            if segmented:
+                extra += "; in %d/%d sessions" % (
+                    len({r["session"] for r in have if flagged(r["answers"][qid])}), len({r["session"] for r in have}))
+            print("%-20s mean P(yes)=%.2f  (>0.5 in %d/%d%s)" % (qid, statistics.mean(xs), len(hit), len(xs), extra))
         elif q["type"] == "score":
             xs = [v["score"] for v in vals]
             print("%-20s mean score=%.2f  max=%.2f  (levels 0-%d)" % (qid, statistics.mean(xs), max(xs), len(q["criteria"]) - 1))
@@ -420,6 +634,9 @@ def main():
     ap.add_argument("--no-evidence", action="store_true", help="drop evidence passages from the output")
     ap.add_argument("--show", type=int, default=2, help="evidence passages to print per answer (default 2)")
     ap.add_argument("--concurrency", type=int, default=4)
+    ap.add_argument("--turns", type=int, help="judge each run of N user messages separately (more requests)")
+    ap.add_argument("--rank-by", help="question id that orders the report (default: first yes/no or score question)")
+    ap.add_argument("--fresh", action="store_true", help="ignore answers already in --out and upload again")
     ap.add_argument("--out", default="raven_results.jsonl", help="per-session JSONL results")
     ap.add_argument("--report", help="also write a Markdown report to this path")
     ap.add_argument("--dry-run", action="store_true", help="convert and report sizes; send nothing")
@@ -432,73 +649,123 @@ def main():
         return
     src = SOURCES[a.source]
     questions = load_questions(a.questions)
+    if a.turns is not None and a.turns < 1:
+        sys.exit("--turns must be at least 1")
+    if a.rank_by and questions.get(a.rank_by, {}).get("type") not in ("noul", "score"):
+        sys.exit("--rank-by must name a yes/no or score question in --questions")
     files = find_sessions(src, a.paths or [str(src["root"])], parse_since(a.since), a.exclude, a.exclude_current)
     files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
 
-    sessions, skipped = [], collections.Counter()
+    sessions, units, skipped = [], [], collections.Counter()
     for f in files:
         s = src["load"](f, keep_thinking=not a.no_thinking)
         if s.get("skip"):
             skipped[s["skip"]] += 1
             continue
         if len(s["state"]) < a.min_messages:
+            skipped["shorter than %d messages" % a.min_messages] += 1
             continue
         if not a.no_redact:
             s["state"] = redact(s["state"])  # evidence offsets refer to this redacted text
-        s["size"] = len(json.dumps(s["state"]))
-        if s["size"] > MAX_BYTES:
-            print("skip %s: %.1f MB exceeds request limit" % (f.name, s["size"] / 1e6), file=sys.stderr)
-            continue
         s["file"] = f
+        parts = split_turns(s, a.turns) if a.turns else [s]
+        for part in parts:
+            part["size"] = len(json.dumps(part["state"]))
+        big = [p for p in parts if p["size"] > MAX_BYTES]
+        for p in big:
+            print("skip %s: %.1f MB exceeds request limit" % (label(p), p["size"] / 1e6), file=sys.stderr)
+            skipped["over the request limit"] += 1
+        parts = [p for p in parts if p["size"] <= MAX_BYTES]
+        if not parts:
+            continue
         sessions.append(s)
+        units += parts
         if a.limit and len(sessions) >= a.limit:
             break
 
-    total = sum(s["size"] for s in sessions)
-    print("[%s] %d sessions, %d items, %.1f MB to analyze · questions: %s" % (
-        a.source, len(sessions), sum(len(s["state"]) for s in sessions), total / 1e6, ", ".join(questions)))
+    old = read_records(a.out)
+    cache = {} if a.fresh else {r["fingerprint"]: r for r in old if "answers" in r and r.get("fingerprint")}
+    for u in units:
+        u["fingerprint"] = fingerprint(u["state"], questions, a.no_evidence)
+    upload = [u for u in units if u["fingerprint"] not in cache]
+
+    print("[%s] %d sessions, %d requests, %.1f MB to analyze · questions: %s" % (
+        a.source, len(sessions), len(units), sum(u["size"] for u in units) / 1e6, ", ".join(questions)))
+    print("to upload: %d requests, %.1f MB (%d already answered in %s)" % (
+        len(upload), sum(u["size"] for u in upload) / 1e6, len(units) - len(upload), a.out))
     if skipped:
-        print("skipped non-user threads: %s" % dict(skipped))
-    for s in sessions[:25]:
-        print("  %-48s %4d items %8.1f KB" % (s["project"][-34:] + "/" + s["id"][:8], len(s["state"]), s["size"] / 1e3))
-    if a.dry_run or not sessions:
+        print("skipped: %s" % ", ".join("%d %s" % (n, why) for why, n in skipped.most_common()))
+    injected = sum((s.get("injected", collections.Counter()) for s in sessions), collections.Counter())
+    if injected:
+        print("left out as not typed by the user: %s" % ", ".join("%d %s" % (n, k) for k, n in injected.most_common()))
+    queued = sum(s.get("queued", 0) for s in sessions)
+    if queued:
+        print("recovered %d messages the user sent while the agent was busy" % queued)
+    projects = collections.defaultdict(list)
+    for u in units:
+        projects[u["project"]].append(u)
+    print("\nby project:")
+    for name, us in sorted(projects.items(), key=lambda kv: -sum(u["size"] for u in kv[1])):
+        print("  %4d sessions %8.1f MB  %s" % (len({u["id"] for u in us}), sum(u["size"] for u in us) / 1e6, name))
+    print("\nevery session:")
+    for s in sessions:
+        us = [u for u in units if u["id"] == s["id"]]
+        print("  %-48s %5d items %8.1f KB%s" % (
+            s["project"][-34:] + "/" + s["id"][:8], len(s["state"]), sum(u["size"] for u in us) / 1e3,
+            "  %d segments" % len(us) if len(us) > 1 else ""))
+    if a.dry_run or not units:
         return
 
     key = os.environ.get("OPENROUTER_API_KEY")
-    if not key:
+    if upload and not key:
         sys.exit("Set OPENROUTER_API_KEY in your shell (do not paste it into chat).")
-    if not a.yes:
-        print("\nThis uploads the transcripts above to OpenRouter and LangChain's raven-1 service (US).")
+    if upload and not a.yes:
+        print("\nThis uploads %d requests from the sessions above to OpenRouter and LangChain's raven-1 service (US)." % len(upload))
         if input("Continue? [y/N] ").strip().lower() != "y":
             return
 
-    def work(s):
-        base = {"source": a.source, "session": s["id"], "project": s["project"], "file": str(s["file"])}
+    def work(u):
+        base = {"source": a.source, "session": u["id"], "project": u["project"], "file": str(u["file"]),
+                "fingerprint": u["fingerprint"], "n_messages": len(u["state"])}
+        if "segment" in u:
+            base.update(segment=u["segment"], segments=u["segments"])
+        if u["fingerprint"] in cache:
+            return dict(base, answers=cache[u["fingerprint"]]["answers"], cached=True)
         try:
-            ans = call_raven(s["state"], questions, key)["answers"]
-            ans = resolve_evidence(ans, s["state"], s["meta"])
+            ans = call_raven(u["state"], questions, key)["answers"]
+            ans = resolve_evidence(ans, u["state"], u["meta"])
+            for v in ans.values():
+                for ev in v.get("evidence") or []:
+                    for w in ev.get("where", []):
+                        w["message"] += u.get("offset", 0)  # number within the whole session
             if a.no_evidence:
                 ans = {k: {kk: vv for kk, vv in v.items() if kk != "evidence"} for k, v in ans.items()}
-            return dict(base, n_messages=len(s["state"]), answers=ans)
+            return dict(base, answers=ans)
         except Exception as e:  # keep going on per-session failures
             return dict(base, error=str(e))
 
     results = []
-    with cf.ThreadPoolExecutor(a.concurrency) as ex, open(a.out, "w") as out:
-        for i, r in enumerate(ex.map(work, sessions), 1):
-            out.write(json.dumps(r) + "\n")
-            out.flush()
+    with cf.ThreadPoolExecutor(a.concurrency) as ex, open(a.out, "a", encoding="utf-8") as out:
+        if out.tell():
+            out.write("\n")  # an interrupted run may have left a partial line
+        for i, r in enumerate(ex.map(work, units), 1):
             results.append(r)
-            print("[%d/%d] %s/%s %s" % (i, len(sessions), r["project"][-24:], r["session"][:8],
-                                       "ERROR " + r["error"][:150] if "error" in r else "ok"))
+            if not r.get("cached"):
+                out.write(json.dumps(r) + "\n")
+                out.flush()
+            print("[%d/%d] %s/%s %s" % (i, len(units), r["project"][-24:], label(r),
+                                       "ERROR " + r["error"][:150] if "error" in r else "cached" if r.get("cached") else "ok"))
             if "answers" in r:
-                show_answers(r, a.show)
+                show_answers(r, a.show, not a.no_evidence)
+    write_records(a.out, old, results)
     ok = [r for r in results if "answers" in r]
     if ok:
-        summarize(ok, questions)
+        summarize(ok, questions, not a.no_evidence)
         if a.report:
-            write_markdown(a.report, ok, questions, a.show)
+            write_markdown(a.report, ok, questions, a.show, a.rank_by, not a.no_evidence)
             print("Markdown report: %s" % a.report)
+    if len(ok) < len(results):
+        print("%d requests failed; run the same command again to retry only those" % (len(results) - len(ok)))
     print("Per-session results: %s" % a.out)
 
 
