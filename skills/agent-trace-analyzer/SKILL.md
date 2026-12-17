@@ -37,6 +37,12 @@ because the useful questions are specific to their project and what they want to
 
 ## Hard rules
 
+- **Ask what to analyze and wait for the answer before requesting upload consent.**
+  “Analyze all my Codex traces” selects sessions only. It leaves the questions open.
+  Never silently choose the CLI default or all six examples. If the user already chose
+  questions or explicitly delegated the choice, show the selected questions and continue.
+  Upload consent alone never supplies a missing question selection.
+
 - **Never ask the user to paste their OpenRouter key into chat.** Anything in chat is written
   into the transcript, which this very tool uploads (Claude Code and Codex both record the
   conversation). The user sets `OPENROUTER_API_KEY` in their own shell. If it is unset, tell
@@ -59,10 +65,17 @@ because the useful questions are specific to their project and what they want to
 
 ## Workflow
 
-1. **Find out what they want to learn, then offer questions.** Ask the goal in plain terms
-   ("where does the agent get stuck?", "what do I keep correcting?", "is it claiming things
-   without checking?") and the scope: which project(s), how far back (`--since 7d`), how many.
-   Then offer two routes, and say the second is welcome:
+1. **Choose questions with the user.** For a broad request, start with something like:
+
+   > What would you like to learn from these traces? You can give me a question in your
+   > own words, like “What do I keep having to explain twice?” Or pick any of the six
+   > examples below, including all six.
+
+   Show the options in the same message, then **stop and wait**. Keep any scope the
+   user already specified. If they give a broad goal, draft questions and let them
+   approve or edit the wording before moving to upload consent.
+
+   Clarify scope if needed (projects, date range, session count). Offer both routes:
    - **Use an example.** Run `python3 <skill-dir>/scripts/analyze_traces.py --list-examples` and show the
      ones that fit their goal, with a one-line description each (below).
    - **Write your own.** Offer to draft one from their goal, or let them describe it in their
@@ -102,7 +115,7 @@ because the useful questions are specific to their project and what they want to
    uploaded. It sends nothing. With the same `--out` as earlier runs it also shows what is
    already answered.
 
-4. **Get consent.** Say plainly: *"This uploads N sessions from <projects> (about X MB,
+4. **Get separate upload consent after question selection.** Say plainly: *"This uploads N sessions from <projects> (about X MB,
    including your prompts, file contents and tool output) to OpenRouter and LangChain's
    raven-1 service in the US. Obvious API keys and tokens are redacted first, but other
    sensitive content is not. Proceed?"* Wait for a clear yes. Do not generalize an earlier yes to
