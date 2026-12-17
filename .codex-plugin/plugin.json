@@ -1,6 +1,6 @@
 {
   "name": "agent-trace-analyzer",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
   "description": "Analyze local Claude Code and Codex session transcripts with LangChain's raven-1 trajectory model",
   "author": {
