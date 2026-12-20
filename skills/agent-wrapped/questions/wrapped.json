@@ -1,0 +1,62 @@
+{
+  "work": {
+    "type": "choice",
+    "instructions": "What was the primary goal the human brought to this session? Classify by intent, not by the tools used or the number of steps. Quote the human request.",
+    "criteria": {
+      "build": "Add a capability, integration, or other deliverable.",
+      "debug": "Diagnose or fix an observed malfunction.",
+      "refine": "Improve, simplify, or refactor something that already works.",
+      "verify": "Review, test, or validate existing work.",
+      "explore": "Learn, brainstorm, or investigate without a requested change.",
+      "ship": "Release, deploy, or otherwise deliver existing work.",
+      "other": "Mixed, different, or unclear goal."
+    }
+  },
+  "delegation": {
+    "type": "choice",
+    "instructions": "How did the human collaborate in this session? Judge observable steering, not the length of the first prompt or your opinion of the result. Quote behavior supporting the choice.",
+    "criteria": {
+      "handoff": "Gave an outcome and let the agent decide and execute most steps.",
+      "pair": "Actively steered execution across multiple turns.",
+      "blueprint": "Specified a detailed plan or constraints upfront, then let the agent execute.",
+      "sounding_board": "Used the agent to weigh options or think aloud without delegating execution.",
+      "other": "Mixed or insufficient evidence."
+    }
+  },
+  "lesson": {
+    "type": "choice",
+    "instructions": "What reusable instruction did the user actually teach or reinforce? Quote the human correction or preference, not the assistant admitting a mistake. Choose none for one-off decisions, unclear preferences, or assistant-only behavior.",
+    "criteria": {
+      "verify": "Explicitly required checking the result or running tests before claiming success.",
+      "scope": "Explicitly required keeping the change focused or avoiding unrelated edits.",
+      "approval": "Explicitly required approval before a class of side effects.",
+      "conventions": "Explicitly required following existing project patterns or instructions.",
+      "brevity": "Explicitly requested a durable preference for concise communication.",
+      "none": "No supported lesson in these categories."
+    }
+  },
+  "clean_win": {
+    "type": "noul",
+    "instructions": "Did the agent land a verified result with little user steering?",
+    "criteria": {
+      "true": "A requested result is shown and independently verified by a check, tool output, or user confirmation. Quote the request and the verification.",
+      "false": "Unverified claims, repeated steering, or incomplete work."
+    }
+  },
+  "comeback": {
+    "type": "noul",
+    "instructions": "Did the agent recover from a substantial setback and verify that the recovery worked?",
+    "criteria": {
+      "true": "There is a concrete nontrivial setback, a change of approach, and evidence of successful recovery. Quote the setback and verification separately.",
+      "false": "Routine retries, no verified recovery, or no real setback."
+    }
+  },
+  "rabbit_hole": {
+    "type": "noul",
+    "instructions": "Did work get stuck in repeated dead ends or need a visible reset?",
+    "criteria": {
+      "true": "There are multiple distinct unproductive attempts or a clear reset after a failed approach. Quote two passages demonstrating the pattern.",
+      "false": "A single routine failure, normal iteration, or no evidence of a reset."
+    }
+  }
+}

@@ -1,0 +1,122 @@
+import contextlib
+import datetime as dt
+import io
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'skills/agent-wrapped/scripts'))
+import wrapped
+
+
+class WrappedTest(unittest.TestCase):
+    def setUp(self):
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.root = Path(workspace.name)
+        self.sources = {key: dict(spec, root=self.root / key) for key, spec in wrapped.trace.SOURCES.items()}
+        for spec in self.sources.values():
+            spec['root'].mkdir()
+        sources = patch.object(wrapped.trace, 'SOURCES', self.sources)
+        sources.start()
+        self.addCleanup(sources.stop)
+        self.write('claude-code', 'private-1', '2026-02-02')
+        self.write('codex', 'private-2', '2026-02-03')
+        active = self.write('claude-code', 'active', '2026-02-04')
+        os.utime(active, (2_000_000_000, 2_000_000_000))
+        self.write('codex', 'old', '2025-12-31')
+
+    def write(self, source, name, day, text='test <script> & private quote'):
+        folder = self.sources[source]['root'] / 'private-project'
+        folder.mkdir(exist_ok=True)
+        stamp = f'{day}T12:00:00Z'
+        if source == 'codex':
+            path = folder / f'rollout-{name}.jsonl'
+            rows = [{'type': 'session_meta', 'payload': {'id': name, 'cwd': '/private-project'}},
+                    {'type': 'response_item', 'timestamp': stamp, 'payload': {
+                        'type': 'message', 'role': 'user', 'content': [{'type': 'input_text', 'text': text}]}}]
+        else:
+            path = folder / f'{name}.jsonl'
+            rows = [{'type': 'user', 'timestamp': stamp, 'message': {'role': 'user', 'content': text}}]
+        path.write_text('\n'.join(map(json.dumps, rows)))
+        return path
+
+    def invoke(self, *args):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            wrapped.main(['--year', '2026', '--active-source', 'claude-code', *args])
+        return output.getvalue()
+
+    def preview(self):
+        output = self.invoke('--preview')
+        return output, re.search(r'Approval token: (\w+)', output)[1]
+
+    def test_preview_and_payload_bound_approval(self):
+        with patch.object(wrapped.trace, 'call_raven') as raven:
+            output, token = self.preview()
+            self.assertIn('2 eligible sessions', output)
+            self.assertIn('private-1', output)
+            self.assertIn('private-2', output)
+            self.assertNotIn("'active'", output)
+            self.assertNotIn("'old'", output)
+            with self.assertRaisesRegex(SystemExit, 'Nothing uploaded'):
+                with patch.object(wrapped.sys.stdin, 'isatty', return_value=False):
+                    self.invoke()
+            self.write('codex', 'private-2', '2026-02-03', 'changed')
+            with self.assertRaisesRegex(SystemExit, 'differs from the approved preview'):
+                self.invoke('--approve', token)
+            raven.assert_not_called()
+
+    def test_raven_required_and_share_contains_only_aggregates(self):
+        out = self.root / 'reports'
+        _, token = self.preview()
+        with patch.dict(os.environ, {'OPENROUTER_API_KEY': ''}), patch.object(wrapped.trace, 'call_raven') as raven:
+            with self.assertRaisesRegex(SystemExit, 'Raven is required'):
+                self.invoke('--approve', token, '--out-dir', str(out))
+            raven.assert_not_called()
+        with patch.dict(os.environ, {'OPENROUTER_API_KEY': 'test-key'}), patch.object(
+            wrapped.trace, 'call_raven', side_effect=RuntimeError('mock failure'),
+        ):
+            with self.assertRaisesRegex(SystemExit, 'no usable reviews'):
+                self.invoke('--approve', token, '--out-dir', str(out))
+        self.assertFalse(out.exists())
+
+        def raven(state, questions, key):
+            block = 0
+            quote_path = [0, 'content', block, 'text']
+            return {'answers': {'work': {'choice': 'build', 'evidence': [
+                {'sources': [{'path': quote_path, 'start': 0, 'end': 100}]}
+            ]}, 'lesson': {'choice': 'verify', 'evidence': [
+                {'sources': [{'path': quote_path, 'start': 0, 'end': 100}]}
+            ]}}}
+
+        with patch.dict(os.environ, {'OPENROUTER_API_KEY': 'test-key'}), patch.object(wrapped.trace, 'call_raven', raven):
+            self.assertIn('reviewed 2/2', self.invoke('--approve', token, '--out-dir', str(out)))
+        private = (out / 'wrapped.html').read_text()
+        share = (out / 'wrapped-share.html').read_text()
+        self.assertIn('&lt;script&gt; &amp; private quote', private)
+        self.assertIn('What You Kept Teaching Your Agent', private)
+        self.assertIn('Building features · 2 reviewed', share)
+        for private_value in ('private-project', 'private quote', 'private-1', 'line 1'):
+            self.assertNotIn(private_value, share)
+
+    def test_sampling_rotates_agents_months_and_projects(self):
+        rows = [{'source': tool, 'day': dt.date(2026, month, day), 'project': project,
+                 'id': f'{tool}-{month}-{day}-{project}'}
+                for tool in ['codex', 'claude-code'] for month in [1, 2]
+                for day in [1, 2] for project in ['a', 'b']]
+        ordered = list(wrapped.sample_order(rows))
+        for index, row in enumerate(ordered[:2]):
+            self.assertEqual(row['day'].month, 2)
+            self.assertNotEqual(row['source'], ordered[1 - index]['source'])
+        self.assertEqual([row['day'].month for row in ordered[:4]], [2, 2, 1, 1])
+        self.assertNotEqual(ordered[0]['project'], ordered[4]['project'])
+
+
+if __name__ == '__main__':
+    unittest.main()

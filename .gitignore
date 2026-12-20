@@ -1,6 +1,8 @@
 # Result files contain quotes from private sessions. Never commit them.
 raven_results*.jsonl
 report*.md
+wrapped.html
+wrapped-share.html
 
 # Secrets
 .env

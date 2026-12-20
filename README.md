@@ -59,6 +59,29 @@ python3 skills/agent-trace-analyzer/scripts/analyze_traces.py --questions percei
 Answers already in `--out` are reused, so reruns upload only what is new. `--turns N` judges every
 N user messages separately, which shows where in a long session things went wrong.
 
+## Agent Wrapped
+
+Ask Claude Code or Codex: *“Make my 2026 Agent Wrapped from both Claude Code and Codex.”*
+The same plugin includes the `agent-wrapped` skill. For a manual install, copy
+`skills/agent-wrapped/` alongside `skills/agent-trace-analyzer/`.
+
+Wrapped previews a bounded sample across agents, months, and projects. Review the sample
+before sending anything to Raven via OpenRouter. Raven is required and asks preset questions
+about what you worked on, how you delegated, what you kept teaching the agent, and standout
+sessions. Wrapped writes a private HTML report with transcript evidence and a separate
+share card with aggregate categories only, no quotes, paths, or project names.
+
+For a terminal preview (set the host flag only when running inside that agent):
+
+```bash
+python3 skills/agent-wrapped/scripts/wrapped.py --year 2026 --preview
+```
+
+When ready, rerun with the same scope and replace `--preview` with `--approve TOKEN` from the
+preview. The report uses complete sessions within the selected UTC dates. Use `--start`,
+`--end`, `--source`, `--limit`, or `--exclude` to narrow the sample. No report is created if
+Raven can't review the sample. The privacy limits below apply to both skills.
+
 ## Privacy: read this
 
 - Running it **uploads your transcripts** (prompts, file contents, tool output) to OpenRouter and
