@@ -132,6 +132,38 @@ def review(item, questions, key):
         return None
 
 
+def save_results(out, sessions, days, sample, results):
+    saved = {
+        'sessions': [{k: str(v) if k == 'path' else (v.isoformat() if k == 'day' else v) for k, v in s.items()}
+                     for s in sessions],
+        'days': sorted(day.isoformat() for day in days),
+        'selected': len(sample),
+        'results': [{'source': item['source'], 'id': item['id'], 'project': item['project'], 'path': str(item['path']),
+                     'day': item['day'].isoformat(), 'answers': answers} for item, answers in results],
+    }
+    with os.fdopen(os.open(out / 'raven-results.json', os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
+                   'w', encoding='utf-8') as file:
+        json.dump(saved, file, ensure_ascii=False)
+
+
+def load_results(folder):
+    saved = json.loads((folder / 'raven-results.json').read_text(encoding='utf-8'))
+    sessions = [dict(s, path=Path(s['path']), day=dt.date.fromisoformat(s['day'])) for s in saved['sessions']]
+    results, missing = [], 0
+    for row in saved['results']:
+        try:
+            session = trace.SOURCES[row['source']]['load'](Path(row['path']), keep_thinking=False)
+            if session.get('id') != row['id'] or not session['state']:
+                raise ValueError
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            missing += 1
+            continue
+        item = dict(row, path=Path(row['path']), day=dt.date.fromisoformat(row['day']),
+                    state=trace.redact(session['state']), meta=session['meta'])
+        results.append((item, row['answers']))
+    return sessions, {dt.date.fromisoformat(d) for d in saved['days']}, [0] * saved['selected'], results, missing
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description=__doc__,
@@ -148,12 +180,37 @@ def main(argv=None):
     parser.add_argument('--limit', type=int, help='maximum number of Raven requests (default: all eligible sessions)')
     parser.add_argument('--out-dir', type=Path, help='new private output directory (default: a temporary directory)')
     parser.add_argument('--preview', action='store_true', help='show outgoing scope without uploading')
+    parser.add_argument('--render-from', type=Path, help='re-render a finished run from its raven-results.json; uploads nothing')
+    parser.add_argument('--descriptors', type=Path, help='descriptors.json written from highlights.json (use with --render-from)')
     parser.add_argument('--no-open', action='store_true', help='save reports without opening the private report')
     args = parser.parse_args(argv)
     if args.limit is not None and args.limit < 1:
         parser.error('--limit must be a positive integer')
     if not 1 <= args.year <= 9999:
         parser.error('--year must be between 1 and 9999')
+    if args.render_from:
+        if args.out_dir and os.path.lexists(args.out_dir):
+            parser.error('--out-dir must not already exist')
+        descriptors = None
+        if args.descriptors:
+            if args.descriptors.stat().st_size > 1_000_000:
+                parser.error('--descriptors file is too large')
+            descriptors = json.loads(args.descriptors.read_text(encoding='utf-8'))
+            if not isinstance(descriptors, dict):
+                parser.error('--descriptors must be a JSON object')
+        sessions, days, sample, results, missing = load_results(args.render_from)
+        if not results:
+            sys.exit('No saved sessions could be reloaded; the transcripts may have moved.')
+        out = args.out_dir or Path(tempfile.mkdtemp(prefix='agent-wrapped-'))
+        if args.out_dir:
+            out.mkdir(mode=0o700)
+        render(out, sessions, days, sample, results, descriptors)
+        save_results(out, sessions, days, sample, results)
+        print(f'Re-rendered {len(results)} reviewed sessions without uploading anything'
+              + (f' ({missing} could not be reloaded)' if missing else '') + f'. Reports: {out.resolve()}')
+        if not args.no_open:
+            webbrowser.open((out / 'wrapped.html').resolve().as_uri())
+        return
     start = args.start or dt.date(args.year, 1, 1)
     end = args.end or dt.date(args.year, 12, 31)
     if start > end:
@@ -195,6 +252,7 @@ def main(argv=None):
     else:
         out = Path(tempfile.mkdtemp(prefix='agent-wrapped-'))
     render(out, sessions, days, sample, results)
+    save_results(out, sessions, days, sample, results)
     print(f'Raven reviewed {len(results)}/{len(sample)} selected sessions. Reports: {out.resolve()}')
     if not args.no_open:
         report = (out / 'wrapped.html').resolve()

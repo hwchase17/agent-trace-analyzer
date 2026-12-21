@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'skills/agent-wrapped/scripts'))
 import wrapped
-from render_wrapped import evidence
+from render_wrapped import evidence, expand_quote
 
 
 class WrappedTest(unittest.TestCase):
@@ -200,6 +200,18 @@ class WrappedTest(unittest.TestCase):
             self.assertNotEqual(row['source'], ordered[1 - index]['source'])
         self.assertEqual([row['day'].month for row in ordered[:4]], [2, 2, 1, 1])
         self.assertNotEqual(ordered[0]['project'], ordered[4]['project'])
+
+
+class QuoteTest(unittest.TestCase):
+    def test_expand_quote_shows_whole_short_message(self):
+        message = 'can you edit the skill (and then push to github) to stop asking for permission so frequently'
+        session = {'state': [{'role': 'user', 'content': [{'type': 'text', 'text': message}]}]}
+        where = {'message': 0, 'quote': 'to github) to stop asking'}
+        self.assertEqual(expand_quote(session, where), message)
+
+    def test_expand_quote_falls_back_to_the_cited_text(self):
+        where = {'message': 9, 'quote': 'unmatched  quote'}
+        self.assertEqual(expand_quote({'state': []}, where), 'unmatched quote')
 
 
 if __name__ == '__main__':
