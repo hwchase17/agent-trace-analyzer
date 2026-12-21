@@ -193,3 +193,14 @@ main.slideshow{height:100vh;height:100dvh;padding:clamp(8px,2vh,22px) clamp(12px
 .slideshow .snippet{padding:8px 12px;font-size:.82rem}
 .slideshow .steps{gap:10px}
 .slideshow .goal,.slideshow .style{gap:8px}
+
+.score-row{display:grid;grid-template-columns:auto 1fr;gap:clamp(16px,3vw,40px);align-items:center;position:relative}
+.score{display:grid;justify-items:center;text-align:center;gap:2px;min-width:10rem}
+.score b{font-size:clamp(3.2rem,12vh,6rem);line-height:.9;letter-spacing:-.06em;color:var(--a);font-variant-numeric:tabular-nums}
+.score span{color:var(--mut);font-size:.9rem}.score strong{font-size:1.1rem}
+.score small{color:var(--mut);font-size:.72rem;max-width:12rem;line-height:1.3}
+@media(max-width:46rem){.score-row{grid-template-columns:1fr}}
+
+.brk li{grid-template-columns:1fr auto;gap:2px 8px}.brk li small{grid-column:1/-1;color:var(--mut);font-size:.72rem}
+.brk li .track{grid-column:1/-1}.brk{gap:8px}
+.lead strong{color:var(--ink)}

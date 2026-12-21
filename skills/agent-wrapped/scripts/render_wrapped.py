@@ -3,6 +3,7 @@ from base64 import b64encode
 from collections import Counter
 from hashlib import sha256
 from html import escape
+import datetime as dt
 import json
 import os
 import re
@@ -53,6 +54,8 @@ MOMENTS = {
 }
 
 
+TONE_WEIGHT = {'frustrated': 0.4, 'abusive': 1.0}
+TONE_RANKS = [(10, 'Saint', '😇'), (25, 'Mostly civil', '🙂'), (50, 'Short fuse', '😤'), (75, 'Hothead', '🔥'), (101, 'Menace', '🤬')]
 TONE = {'polite': ('🙏', 'Polite', '#34d399'), 'neutral': ('😐', 'All business', '#94a3b8'),
         'frustrated': ('😤', 'Frustrated', '#fbbf24'), 'abusive': ('🤬', 'Abusive', '#fb7185')}
 SKILL_FIXES = {
@@ -90,6 +93,40 @@ def evidence(answer):
                 continue
             seen.add(line)
             yield where
+
+
+def frustration(answers):
+    """Raven's odds that a session held frustrated or abusive messages, 0 to 1, or None if unscored."""
+    answer = answers.get('tone', {})
+    odds = answer.get('probabilities')
+    if not isinstance(odds, dict):
+        odds = {answer.get('choice'): 1.0}
+    if not any(level in odds for level in TONE):
+        return None
+    return min(1.0, sum(odds[level] for level in ('frustrated', 'abusive')
+                        if isinstance(odds.get(level), (int, float))))
+
+
+def timestamp_of(session):
+    for item in session.get('meta', []):
+        text = (item.get('timestamp') or '').replace('Z', '+00:00')
+        try:
+            return dt.datetime.fromisoformat(text).astimezone()
+        except (ValueError, TypeError):
+            continue
+    return None
+
+
+def user_message_length(session):
+    sizes = []
+    for item in session['state']:
+        if item.get('role') != 'user' or not isinstance(item.get('content'), list):
+            continue
+        for block in item['content']:
+            text = (block.get('text') or '').strip() if isinstance(block, dict) else ''
+            if text and not text.startswith(('<command-', '<local-command', '[skill instructions injected', '<')):
+                sizes.append(len(text))
+    return sum(sizes) / len(sizes) if sizes else None
 
 
 def representative(entries):
@@ -213,6 +250,7 @@ ASK = {
     'unfinished': 'Write ONE sentence (max 200 chars): what got done, where the session stalled or ended, and what is left. Field: status.',
     'lesson': 'Write ONE line (max 160 chars) that states the standing instruction the user kept giving, in their own words and project terms, ready for CLAUDE.md. Field: rule.',
     'moment': 'Write TWO short sentences (max 320 chars) that tell what happened across these moments, specific to the work. Field: story.',
+    'skills_add': 'Each excerpt is the opening request of one session. Find up to 3 tasks the user keeps asking for from scratch that would make a good skill (a repeatable procedure, not a one-off). Skip skills listed in `existing` and any you cannot support from at least 2 sessions. For each n in 1..3 give fields sN_name (kebab-case), sN_what (one sentence, max 160 chars: what the skill does), sN_seen (max 100 chars: how often and for what, e.g. "about 6 sessions: PR reviews"). Omit a suggestion rather than invent one.',
     'tone': 'Write one short clause (max 140 chars): what the agent had just done or failed at that set off the message. Field: trigger.',
 }
 TRACE_STORE = {}
@@ -388,10 +426,20 @@ def bars(ranked, total):
         for key, entries in ranked) + '</ul>'
 
 
+def balanced(counts):
+    """True when both agents have even-ish use: the smaller one is at least 30% of sessions and at least 5."""
+    values = [counts.get(source, 0) for source in SOURCES]
+    return len(values) > 1 and min(values) >= 5 and min(values) / sum(values) >= 0.3
+
+
 def stats(sessions, days):
     split = Counter(session['source'] for session in sessions)
     values = [('Active days', len(days))]
-    values.extend((f'{label} sessions', split[source]) for source, label in SOURCES.items() if split[source])
+    if balanced(split):
+        values.extend((f'{label} sessions', split[source]) for source, label in SOURCES.items() if split[source])
+    else:
+        main = split.most_common(1)[0][0]
+        values.append((f'{SOURCES[main]} sessions', split[main]))
     return '<dl class="tiles">' + ''.join(f'<div><dd>{value:,}</dd><dt>{label}</dt></div>' for label, value in values) + '</dl>'
 
 
@@ -538,7 +586,8 @@ def render(out, sessions, days, sample, results, descriptors=None):
         DESCRIPTORS.update({key: value for key, value in descriptors.items() if isinstance(key, str)})
     private = []
     total = len(results)
-    work = categories(results, 'work', WORK)[:3]
+    work_all = categories(results, 'work', WORK)
+    work = work_all[:3]
     if work:
         cards = ''
         for key, entries in work:
@@ -548,8 +597,15 @@ def render(out, sessions, days, sample, results, descriptors=None):
                       f'<span class="big">{pct}<small>%</small></span></div><h3>{WORK[key]}</h3>'
                       f'<p class="desc">{description}</p><div class="track"><i style="width:{pct}%"></i></div>'
                       f'<p class="count">{len(entries)} of {total} sessions</p>{quote_card(representative(entries), role=False)}</article>')
+        rows = [(WORK[key], len(entries), WORK_INFO[key][2]) for key, entries in work_all]
+        if total - sum(count for _, count, _ in rows):
+            rows.append(('Other / no clear goal', total - sum(count for _, count, _ in rows), '#475569'))
+        stack = ''.join(f'<i style="flex:{max(count / total * 100, 1):.1f};background:{color}"></i>' for _, count, color in rows)
+        legend = ''.join(f'<li><b style="background:{color}"></b><strong>{percent(count, total)}</strong> {label}</li>'
+                         for label, count, color in rows)
         private.append(slide('work', '#7c5cff', 'Your goals', 'What You Worked On',
-                             'What you came to the agent for, session by session.', f'<div class="grid3">{cards}</div>'))
+                             'What you came to the agent for, session by session.',
+                             f'<div class="stack">{stack}</div><ul class="legend">{legend}</ul><div class="grid3">{cards}</div>'))
 
     delegation = categories(results, 'delegation', STYLES)
     if delegation:
@@ -572,6 +628,18 @@ def render(out, sessions, days, sample, results, descriptors=None):
     toned = sum(len(rows) for rows in tone.values())
     if toned >= 2:
         heated = len(tone.get('frustrated', [])) + len(tone.get('abusive', []))
+        heat = []
+        for session, answers in sum(tone.values(), []):
+            answer = answers['tone']
+            odds = answer.get('probabilities')
+            if not isinstance(odds, dict):
+                odds = {answer['choice']: 1.0}
+            heat.append(sum(TONE_WEIGHT.get(level, 0) * odds[level] for level in odds
+                            if isinstance(odds[level], (int, float))))
+        score = min(100, round(sum(heat) / len(heat) * 100))
+        rank, face = next((name, icon) for limit, name, icon in TONE_RANKS if score < limit)
+        meter = (f'<div class="score"><b>{score}</b><span>/ 100</span><strong>{face} {rank}</strong>'
+                 f'<small>Raven\'s odds that each of your {toned} sessions got frustrated or abusive messages, averaged</small></div>')
         rows = ''.join(
             f'<li><span>{TONE[key][0]} {TONE[key][1]}</span><strong>{len(tone.get(key, []))} / {toned}</strong>'
             f'<div class="track" aria-hidden="true"><i style="width:{len(tone.get(key, [])) / toned:.1%};background:{TONE[key][2]}"></i></div></li>'
@@ -590,7 +658,7 @@ def render(out, sessions, days, sample, results, descriptors=None):
             lead = f'Not one of {toned} sessions got a harsh word. Your agents are lucky.'
         else:
             lead = f'{heated} of {toned} sessions got a mouthful.' + (' Some of it was personal.' if tone.get('abusive') else '')
-        body = f'<ul class="bars">{rows}</ul>'
+        body = f'<div class="score-row">{meter}<ul class="bars">{rows}</ul></div>'
         if picks:
             cards = ''
             for level, entry in picks:
@@ -601,6 +669,48 @@ def render(out, sessions, days, sample, results, descriptors=None):
                 cards += f'<div class="tone-pick">{quote_card(entry, "Abusive" if level == "abusive" else "Frustrated", role=False)}{why}</div>'
             body += f'<div class="grid3">{cards}</div>'
         private.append(slide('delegate', '#fb7185', 'Your temper', 'How Abusive Are You?', lead, body))
+
+    breakdown = {'Type of work': {}, 'How you steered': {}, 'Time of day': {}, 'Message length': {}, 'Session length': {}}
+    for session, answers in results:
+        rate = frustration(answers)
+        if rate is None:
+            continue
+        for title, question, labels in (('Type of work', 'work', WORK), ('How you steered', 'delegation', STYLES)):
+            choice = answers.get(question, {}).get('choice')
+            if choice in labels:
+                breakdown[title].setdefault(labels[choice], []).append(rate)
+        started = timestamp_of(session)
+        if started is not None:
+            hour = started.hour
+            breakdown['Time of day'].setdefault(
+                'Morning (5am–noon)' if 5 <= hour < 12 else 'Afternoon (noon–5pm)' if 12 <= hour < 17
+                else 'Evening (5–10pm)' if 17 <= hour < 22 else 'Late night (10pm–5am)', []).append(rate)
+        size = user_message_length(session)
+        if size is not None:
+            breakdown['Message length'].setdefault(
+                'Terse (under 60 characters)' if size < 60 else 'Medium' if size < 200 else 'Long (200+ characters)', []).append(rate)
+        entries_n = len(session['state'])
+        breakdown['Session length'].setdefault(
+            'Short (under 20 entries)' if entries_n < 20 else 'Medium' if entries_n < 150 else 'Marathon (150+ entries)', []).append(rate)
+    shown = {title: sorted(((label, sum(v) / len(v), len(v)) for label, v in groups.items() if len(v) >= 3),
+                           key=lambda row: -row[1])
+             for title, groups in breakdown.items()}
+    shown = dict(list({title: rows for title, rows in shown.items() if len(rows) >= 2}.items())[:4])
+    everything = [(label, rate, n, title) for title, rows in shown.items() for label, rate, n in rows]
+    if len(everything) >= 4 and max(row[1] for row in everything) > min(row[1] for row in everything):
+        high = max(everything, key=lambda row: row[1])
+        low = min(everything, key=lambda row: row[1])
+        columns = ''
+        for title, rows in shown.items():
+            items = ''.join(
+                f'<li><span>{escape(label)}</span><strong>{rate:.0%}</strong>'
+                f'<div class="track" aria-hidden="true"><i style="width:{max(rate, 0.02):.0%};background:{"#fb7185" if (label, rate) == (high[0], high[1]) else "#38bdf8" if (label, rate) == (low[0], low[1]) else "#94a3b8"}"></i></div>'
+                f'<small>{n} sessions</small></li>' for label, rate, n in rows)
+            columns += f'<article class="style" style="--c:#fb7185"><h3>{title}</h3><ul class="bars brk">{items}</ul></article>'
+        private.append(slide('delegate', '#fb7185', 'Your triggers', 'When You Get Frustrated',
+                             f'Most heated during <strong>{escape(high[0].lower())}</strong> ({high[1]:.0%} of those sessions), '
+                             f'calmest during <strong>{escape(low[0].lower())}</strong> ({low[1]:.0%}). Share of sessions with frustrated or abusive messages.',
+                             f'<div class="grid4">{columns}</div>'))
 
     lessons = [(key, entries) for key, entries in categories(results, 'lesson', LESSONS) if len(entries) >= 2][:2]
     if lessons:
@@ -675,6 +785,34 @@ def render(out, sessions, days, sample, results, descriptors=None):
                              'Skills you loaded, then had to correct the agent on. Edit the skill and it stops happening everywhere.',
                              f'<div class="rules">{cards}</div>'))
 
+    openers = []
+    for session, _ in results:
+        index, request = first_request_at(session)
+        if index is not None:
+            openers.append((session, index))
+    if len(openers) >= 6:
+        step = max(1, len(openers) // 60)
+        used = sorted({skill_name(session) for session, _ in results} - {None})
+        sid = slot('skills_add', ASK['skills_add'], [(session, [index]) for session, index in openers[::step][:60]], 0)
+        SLOTS[-1]['existing'] = used
+        picks = []
+        for n in (1, 2, 3):
+            name = re.sub(r'[^a-z0-9-]+', '-', described(sid, f's{n}_name', 40).lower()).strip('-')
+            what = described(sid, f's{n}_what', 160)
+            if name and what:
+                picks.append((name, what, described(sid, f's{n}_seen', 100)))
+        if picks:
+            cards = ''.join(
+                f'<article class="style" style="--c:#38bdf8"><div class="style-top"><span class="icon">🧰</span>'
+                f'<h3><code>{escape(name)}</code></h3></div><p class="desc">{inline_markdown(what)}</p>'
+                + (f'<p class="count">Seen: {inline_markdown(seen)}</p>' if seen else '') + '</article>'
+                for name, what, seen in picks)
+            snippet = '\n'.join(f'Create a skill named {name} that {what[:1].lower() + what[1:].rstrip(".")}.' for name, what, _ in picks[:1])
+            private.append(slide('lesson', '#38bdf8', 'Your next skills', 'Skills to Add',
+                                 'Tasks you keep asking for from scratch. Each one could be a skill.',
+                                 f'<div class="grid3">{cards}</div><p class="rule-s">Ask your agent to build the first one:</p>'
+                                 f'<pre class="snippet">{escape(snippet)}</pre>'))
+
     unfinished = []
     for session, answers in results:
         score = answers.get('task_completed', {}).get('noul')
@@ -725,7 +863,7 @@ def render(out, sessions, days, sample, results, descriptors=None):
 
     reviewed = {source: [(session, answers) for session, answers in results if session['source'] == source]
                 for source in SOURCES}
-    if all(len(rows) >= 2 for rows in reviewed.values()):
+    if balanced({source: len(rows) for source, rows in reviewed.items()}):
         cards = ''
         for source, rows in reviewed.items():
             lines = ''
