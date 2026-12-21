@@ -1,4 +1,4 @@
-"""Render a private evidence report and a separate aggregate-only share card."""
+"""Render a private evidence slideshow whose last slide is an aggregate-only share card."""
 from base64 import b64encode
 from collections import Counter
 from hashlib import sha256
@@ -46,11 +46,6 @@ MOMENTS = {
 }
 
 
-# Model tiers by name. Edit these lists as models change; unknown names count as mid-tier.
-PREMIUM_MODELS = ('opus', 'fable', '-pro', 'o1', 'o3')
-LIGHT_MODELS = ('haiku', 'mini', 'nano', 'flash', 'lite')
-TIERS = {'premium': ('Premium models', '#fb7185'), 'mid': ('Mid-tier models', '#38bdf8'), 'light': ('Light models', '#34d399')}
-COMPLEXITY = ['trivial', 'simple', 'moderate', 'hard']
 TONE_WEIGHT = {'frustrated': 0.4, 'abusive': 1.0}
 TONE_RANKS = [(10, 'Saint', '😇'), (25, 'Mostly civil', '🙂'), (50, 'Short fuse', '😤'), (75, 'Hothead', '🔥'), (101, 'Menace', '🤬')]
 TONE = {'polite': ('🙏', 'Polite', '#34d399'), 'neutral': ('😐', 'All business', '#94a3b8'),
@@ -124,34 +119,6 @@ def user_message_length(session):
             if text and not text.startswith(('<command-', '<local-command', '[skill instructions injected', '<')):
                 sizes.append(len(text))
     return sum(sizes) / len(sizes) if sizes else None
-
-
-def model_tier(name):
-    name = name.lower()
-    if any(mark in name for mark in LIGHT_MODELS):
-        return 'light'
-    return 'premium' if any(mark in name for mark in PREMIUM_MODELS) else 'mid'
-
-
-def session_model(session):
-    """The model that wrote most of a session, read straight from the transcript file."""
-    counts = Counter()
-    try:
-        with open(session['path'], encoding='utf-8') as file:
-            for line in file:
-                if '"model"' not in line:
-                    continue
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    continue
-                for holder in (row.get('message'), row.get('payload')):
-                    model = holder.get('model') if isinstance(holder, dict) else None
-                    if isinstance(model, str) and model and not model.startswith('<'):
-                        counts[model] += 1
-    except (OSError, KeyError, TypeError):
-        return None
-    return counts.most_common(1)[0][0] if counts else None
 
 
 def representative(entries):
@@ -584,23 +551,15 @@ SLIDE_NAV = """<nav class="slide-nav" aria-label="Slideshow" hidden>
 CSS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'wrapped.css'), encoding='utf-8').read()
 
 
-def page(period, coverage, headline_stats, body, share=False):
-    script_policy = '' if share else f"; script-src 'sha256-{SLIDE_CSP}'"
-    nav = '' if share else SLIDE_NAV
-    script = '' if share else f'{trace_data()}<script>{SLIDE_SCRIPT}</script>'
-    layout = 'share' if share else 'slideshow'
-    if share:
-        top = (f'<header class="hero"><div><p class="kicker">Raven-1 · {period}</p><h1>Agent <em>Wrapped</em></h1></div>'
-               f'<p class="coverage">{coverage}</p>{body}</header>')
-    else:
-        top = (f'<header data-slide class="hero"><div class="fit"><p class="kicker">Raven-1 · {period}</p><h1>Agent <em>Wrapped</em></h1>'
-               f'<p class="lead">Every session, read by Raven. Here is how you really work with your agents.</p>'
-               f'{headline_stats}</div></header>{body}')
+def page(period, headline_stats, body):
+    top = (f'<header data-slide class="hero"><div class="fit"><p class="kicker">Raven-1 · {period}</p><h1>Agent <em>Wrapped</em></h1>'
+           f'<p class="lead">Every session, read by Raven. Here is how you really work with your agents.</p>'
+           f'{headline_stats}</div></header>{body}')
     return f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'{script_policy}">
-<title>Agent Wrapped</title><style>{CSS}</style></head><body><main class="{layout}">
-{nav}{top}</main>{script}</body></html>'''
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{SLIDE_CSP}'">
+<title>Agent Wrapped</title><style>{CSS}</style></head><body><main class="slideshow">
+{SLIDE_NAV}{top}</main>{trace_data()}<script>{SLIDE_SCRIPT}</script></body></html>'''
 
 
 def render(out, sessions, days, sample, results, descriptors=None):
@@ -736,34 +695,6 @@ def render(out, sessions, days, sample, results, descriptors=None):
                              f'Most heated during <strong>{escape(high[0].lower())}</strong> ({high[1]:.0%} of those sessions), '
                              f'calmest during <strong>{escape(low[0].lower())}</strong> ({low[1]:.0%}). Share of sessions with frustrated or abusive messages.',
                              f'<div class="grid4">{columns}</div>'))
-
-    modeled = []
-    for session, answers in results:
-        model = session_model(session)
-        level = answers.get('complexity', {}).get('score')
-        if model and isinstance(level, (int, float)):
-            modeled.append((session, model_tier(model), model, float(level)))
-    premium = [row for row in modeled if row[1] == 'premium']
-    overkill = sorted((row for row in premium if row[3] < 1.5), key=lambda row: row[3])
-    if len(premium) >= 3 and overkill:
-        tiers = Counter(row[1] for row in modeled)
-        stack = ''.join(f'<i style="flex:{max(tiers[t] / len(modeled) * 100, 1):.1f};background:{TIERS[t][1]}"></i>' for t in TIERS if tiers[t])
-        legend = ''.join(f'<li><b style="background:{TIERS[t][1]}"></b><strong>{percent(tiers[t], len(modeled))}</strong> {TIERS[t][0]}</li>'
-                         for t in TIERS if tiers[t])
-        cards = ''
-        for session, _, model, level in overkill[:3]:
-            index, request = first_request_at(session)
-            if index is None:
-                continue
-            where = {'message': index, 'quote': request, 'role': 'user'}
-            cards += (f'<article class="style" style="--c:#fb7185"><p class="count">{escape(model)} · '
-                      f'difficulty: {COMPLEXITY[min(3, max(0, round(level)))]} · {len(session["state"]):,} entries</p>'
-                      f'{quote_card((session, where), "You asked")}</article>')
-        if cards:
-            private.append(slide('delegate', '#fb7185', 'Your spend', 'Model Overkill',
-                                 f'{len(overkill)} of your {len(premium)} premium-model sessions looked simple enough for a lighter model. '
-                                 'A hint, not a verdict: short can still be hard.',
-                                 f'<div class="stack">{stack}</div><ul class="legend">{legend}</ul><div class="grid3">{cards}</div>'))
 
     lessons = [(key, entries) for key, entries in categories(results, 'lesson', LESSONS) if len(entries) >= 2][:2]
     if lessons:
@@ -923,20 +854,21 @@ def render(out, sessions, days, sample, results, descriptors=None):
         key, entries = delegation[0]
         if len(delegation) == 1 or len(entries) > len(delegation[1][1]):
             personality = archetype(key)
-    share = '<div class="recap"><h2>Your collaboration mix</h2>' + personality + mix(delegation, total) + '</div>'
+    card = '<div class="recap"><h2>Your collaboration mix</h2>' + personality + mix(delegation, total) + '</div>'
     if work:
-        share += '<div class="recap"><h2>What brought you back</h2>' + bars(work, total) + '<small>Out of all reviewed sessions</small></div>'
+        card += '<div class="recap"><h2>What brought you back</h2>' + bars(work, total) + '<small>Out of all reviewed sessions</small></div>'
     busiest = Counter(session['day'] for session in sessions).most_common(1)[0][1]
-    share += (f'<p class="fun-stat"><strong>Busiest day:</strong> {busiest:,} '
-              f'{"session" if busiest == 1 else "sessions"} started</p>')
-    headline = stats(sessions, days)
-    for name, contents in [
-        ('wrapped.html', page(period, coverage, headline, body)),
-        ('wrapped-share.html', page(period, coverage, headline, share, share=True)),
-    ]:
-        with os.fdopen(os.open(out / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
-                       'w', encoding='utf-8') as file:
-            file.write(contents)
+    card += (f'<p class="fun-stat"><strong>Busiest day:</strong> {busiest:,} '
+             f'{"session" if busiest == 1 else "sessions"} started</p>')
+    body += ('<section data-slide class="share-slide" style="--a:#a78bfa"><div class="fit">'
+             '<p class="kicker">Share this one</p><div class="share-card">'
+             f'<p class="kicker">Raven-1 · {period}</p><h1>Agent <em>Wrapped</em></h1>'
+             f'<p class="coverage">{coverage}</p>{card}</div>'
+             '<p class="count">Aggregate only: no quotes, paths or project names. Screenshot this slide to share it.</p></div></section>')
+    contents = page(period, stats(sessions, days), body)
+    with os.fdopen(os.open(out / 'wrapped.html', os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
+                   'w', encoding='utf-8') as file:
+        file.write(contents)
     if SLOTS:
         with os.fdopen(os.open(out / 'highlights.json', os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
                        'w', encoding='utf-8') as file:

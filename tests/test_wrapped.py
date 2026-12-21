@@ -15,6 +15,11 @@ import wrapped
 from render_wrapped import evidence, expand_quote
 
 
+def share_slide(html):
+    start = html.index('class="share-slide"')
+    return html[start:html.index('</section>', start)]
+
+
 class WrappedTest(unittest.TestCase):
     def setUp(self):
         workspace = tempfile.TemporaryDirectory()
@@ -77,7 +82,7 @@ class WrappedTest(unittest.TestCase):
                     output = self.invoke('--no-open', '--out-dir', str(self.root / label), *flags)
                     self.assertIn(f'Raven reviewed {expected}/{expected} selected sessions', output)
                     self.assertEqual(expected, raven.call_count)
-                    share = (self.root / label / 'wrapped-share.html').read_text()
+                    share = share_slide((self.root / label / 'wrapped.html').read_text())
                     self.assertIn(f'{expected} selected of 52 sessions in scope · {expected} reviewed', share)
                     self.assertIn('100%</strong> No clear style', share)
                     raven.reset_mock()
@@ -148,7 +153,7 @@ class WrappedTest(unittest.TestCase):
                     self.invoke('--out-dir', str(fallback))
                 self.assertIn(str(fallback / 'wrapped.html'), stderr.getvalue())
         private = (out / 'wrapped.html').read_text()
-        share = (out / 'wrapped-share.html').read_text()
+        share = share_slide((out / 'wrapped.html').read_text())
         self.assertIn('&lt;script&gt; &amp; private quote', private)
         self.assertIn('What You Kept Teaching Your Agent', private)
         self.assertIn('Building features', private)
@@ -169,7 +174,7 @@ class WrappedTest(unittest.TestCase):
         self.assertIn('Building features', share)
         self.assertIn('Busiest day:', share)
         self.assertNotIn('Where You Spent Time', private)
-        self.assertEqual(4, len(re.findall(r'<(?:section|header) data-slide', private.split('<script>', 1)[0])))
+        self.assertEqual(5, len(re.findall(r'<(?:section|header) data-slide', private.split('<script>', 1)[0])))
         self.assertIn('aria-label="Slideshow"', private)
         self.assertNotIn('<script>', share)
         self.assertNotIn('<header data-slide', share)

@@ -204,3 +204,15 @@ main.slideshow{height:100vh;height:100dvh;padding:clamp(8px,2vh,22px) clamp(12px
 .brk li{grid-template-columns:1fr auto;gap:2px 8px}.brk li small{grid-column:1/-1;color:var(--mut);font-size:.72rem}
 .brk li .track{grid-column:1/-1}.brk{gap:8px}
 .lead strong{color:var(--ink)}
+
+.share-slide .fit{justify-items:center;text-align:left}
+.share-card{width:min(34rem,100%);display:grid;gap:clamp(8px,1.6vh,14px);padding:clamp(16px,3vh,28px);border-radius:24px;position:relative;
+background:linear-gradient(135deg,#2a1a6e,#0e3a6e 55%,#0b6f7a);border:1px solid #ffffff2a}
+.share-card .kicker{color:#c7d2fe}
+.share-card h1{font-size:clamp(2rem,7vh,3.4rem);line-height:.95;letter-spacing:-.05em}
+.share-card h1 em{font-style:normal;background:linear-gradient(90deg,#c4b5fd,#67e8f9 55%,#86efac);-webkit-background-clip:text;background-clip:text;color:transparent}
+.share-card .track{background:#ffffff1f}.share-card .track i{background:#fff}
+.share-card .legend{color:#dbe4ff}.share-card .legend strong{color:#fff}
+.share-slide .count{text-align:center}
+.slideshow .share-card .recap h2{font-size:1.15rem;letter-spacing:-.01em;line-height:1.2}
+.share-card .recap{gap:6px}

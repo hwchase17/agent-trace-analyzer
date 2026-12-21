@@ -80,15 +80,5 @@
       "frustrated": "Visible irritation or impatience at the agent's work: sighs, sarcasm, caps, repeated 'no', 'I already told you', or swearing about the situation rather than at the agent.",
       "abusive": "Insults, name-calling, or swearing aimed at the agent itself (you idiot, you useless piece of shit, are you stupid), or threats to replace it."
     }
-  },
-  "complexity": {
-    "type": "score",
-    "instructions": "How demanding was the work the user actually asked for in this session? Judge the difficulty of the task itself, not the length of the conversation or how many tool calls ran. Quote the user's request that sets the difficulty.",
-    "criteria": [
-      "Trivial: a question, lookup, explanation, or a tiny edit in one spot.",
-      "Simple: a small, well-specified change or command in one place, with a clear path.",
-      "Moderate: a multi-step change across several files, or debugging that follows a clear path.",
-      "Hard: ambiguous or large design, cross-cutting changes, deep debugging, or security and architecture reasoning."
-    ]
   }
 }
