@@ -65,8 +65,9 @@ Ask Claude Code or Codex: *“Make my 2026 Agent Wrapped from both Claude Code a
 The same plugin includes the `agent-wrapped` skill. For a manual install, copy
 `skills/agent-wrapped/` alongside `skills/agent-trace-analyzer/`.
 
-A normal Wrapped run **uploads a bounded transcript sample** across agents, months, and
-projects to OpenRouter and LangChain's raven-1 service (US). There is no second confirmation.
+By default, Wrapped **uploads all eligible transcripts** in scope to OpenRouter and
+LangChain's raven-1 service (US), one request per session. There is no second confirmation.
+Use `--preview` to check the scope first, or `--limit N` to review a smaller sample.
 Raven asks preset questions about what you worked on, how you delegated, what you kept
 teaching the agent, and standout sessions. Wrapped writes a private HTML report with
 transcript evidence and a separate share card with aggregate categories only, no quotes,
@@ -80,12 +81,12 @@ python3 skills/agent-wrapped/scripts/wrapped.py --year 2026 --preview
 
 Omit `--preview` to generate the report and open the private HTML in your default browser.
 Use `--no-open` to save both files without launching a browser. Wrapped uses complete sessions within the selected
-UTC dates. Use `--start`, `--end`, `--source`, `--limit`, or `--exclude` to narrow the sample.
+UTC dates. Use `--start`, `--end`, `--source`, `--limit`, or `--exclude` to narrow the review.
 Use `--exclude-project NAME` to leave out an exact project (repeat as needed).
 When running inside an agent, pass `--active-source` with the host agent and
 `--current-session ID` with its full running transcript ID. Wrapped stops before uploading
 if it cannot identify the running transcript; if you don't know the ID, review only the other
-agent with `--source`. No report is created if Raven can't review the sample.
+agent with `--source`. No report is created if Raven can't review any selected sessions.
 
 ## Privacy: read this
 

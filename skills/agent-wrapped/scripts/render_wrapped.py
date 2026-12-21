@@ -233,18 +233,18 @@ def render(out, start, end, sessions, days, sample, results):
             summary = ' · '.join(best) if best else 'No supported pattern'
             lines.append(f'<li>{SOURCES[source]}: {summary}</li>')
         comparison = card('What You Reach for Each Agent For', '<ul>' + ''.join(lines) + '</ul>'
-                          '<small>Describes the reviewed sample, not a performance ranking.</small>')
+                          '<small>Describes the reviewed sessions, not a performance ranking.</small>')
         private.append(comparison)
 
     period = f'{start} to {end} UTC'
-    coverage = f'Raven reviewed {len(results)} of {len(sample)} sampled sessions'
-    note = '<small>Findings describe the reviewed sample. Cards without enough evidence are omitted.</small>'
+    coverage = f'Raven reviewed {len(results)} of {len(sample)} selected sessions'
+    note = '<small>Findings describe the reviewed sessions. Cards without enough evidence are omitted.</small>'
     body = '<div class="grid">' + (''.join(private) or '<p>No findings had enough transcript evidence.</p>') + '</div>' + note
     share = '<p>Not enough evidence to name a top collaboration style.</p>'
     if delegation:
         key, entries = delegation[0]
         if len(delegation) > 1 and len(entries) == len(delegation[1][1]):
-            share = '<p>No single collaboration style led the sample.</p>'
+            share = '<p>No single collaboration style led the reviewed sessions.</p>'
         elif len(entries) >= 2:
             share = archetype(key, f'Most common style · {len(entries)} of {len(results)} reviewed sessions')
     headline = stats(sessions, days)

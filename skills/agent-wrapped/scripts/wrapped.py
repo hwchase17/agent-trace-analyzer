@@ -129,7 +129,7 @@ def prepare(sources, sessions, questions, start, end, limit, skipped):
             skipped['over the Wrapped per-session size limit'] += 1
             continue
         sample.append(dict(item, state=state, meta=session['meta'], size=len(payload)))
-        if len(sample) == limit:
+        if limit is not None and len(sample) == limit:
             break
     return sample
 
@@ -148,8 +148,8 @@ def review(item, questions, key):
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description=__doc__,
-        epilog='A normal run sends sampled transcripts to OpenRouter and LangChain raven-1 (US). '
-               'Use --preview to inspect the sample without uploading.',
+        epilog='By default, a normal run sends all eligible transcripts to OpenRouter and LangChain raven-1 (US). '
+               'Use --preview to inspect the scope without uploading.',
     )
     parser.add_argument('--year', type=int, default=dt.datetime.now(UTC).year)
     parser.add_argument('--start', type=dt.date.fromisoformat, help='inclusive UTC date (YYYY-MM-DD)')
@@ -159,13 +159,15 @@ def main(argv=None):
     parser.add_argument('--current-session', help='full transcript session ID of the running agent')
     parser.add_argument('--exclude-project', action='append', default=[], help='exact project name to omit')
     parser.add_argument('--exclude', action='append', default=[], help='session ID or distinctive fragment to omit')
-    parser.add_argument('--limit', type=int, default=24, help='at most this many Raven requests (1–50)')
+    parser.add_argument('--limit', type=int, help='maximum number of Raven requests (default: all eligible sessions)')
     parser.add_argument('--out-dir', type=Path, help='new private output directory (default: a temporary directory)')
     parser.add_argument('--preview', action='store_true', help='show outgoing scope without uploading')
     parser.add_argument('--no-open', action='store_true', help='save reports without opening the private report')
     args = parser.parse_args(argv)
-    if not 1 <= args.limit <= 50 or not 1 <= args.year <= 9999:
-        parser.error('use a limit from 1 to 50 and a year from 1 to 9999')
+    if args.limit is not None and args.limit < 1:
+        parser.error('--limit must be a positive integer')
+    if not 1 <= args.year <= 9999:
+        parser.error('--year must be between 1 and 9999')
     if args.current_session and not args.active_source:
         parser.error('--current-session requires --active-source')
     start = args.start or dt.date(args.year, 1, 1)
@@ -209,7 +211,7 @@ def main(argv=None):
     else:
         out = Path(tempfile.mkdtemp(prefix='agent-wrapped-'))
     render(out, start, end, sessions, days, sample, results)
-    print(f'Raven reviewed {len(results)}/{len(sample)} sampled sessions. Reports: {out.resolve()}')
+    print(f'Raven reviewed {len(results)}/{len(sample)} selected sessions. Reports: {out.resolve()}')
     if not args.no_open:
         report = (out / 'wrapped.html').resolve()
         try:

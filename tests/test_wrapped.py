@@ -66,6 +66,19 @@ class WrappedTest(unittest.TestCase):
             self.assertNotIn("'old'", output)
             raven.assert_not_called()
 
+    def test_review_all_by_default_and_accept_limit_over_fifty(self):
+        for i in range(50):
+            self.write('codex', f'session-{i}', '2026-02-05')
+        with patch.dict(os.environ, {'OPENROUTER_API_KEY': 'test-key'}), patch.object(
+            wrapped.trace, 'call_raven', return_value={'answers': {'work': {'choice': 'build'}}},
+        ) as raven:
+            for label, flags, expected in [('default', [], 52), ('limited', ['--limit', '51'], 51)]:
+                with self.subTest(label=label):
+                    output = self.invoke('--no-open', '--out-dir', str(self.root / label), *flags)
+                    self.assertIn(f'Raven reviewed {expected}/{expected} selected sessions', output)
+                    self.assertEqual(expected, raven.call_count)
+                    raven.reset_mock()
+
     def test_unidentified_running_session_blocks_upload(self):
         with patch.object(wrapped.trace, 'call_raven') as raven:
             for current in [None, 'act', 'unknown']:
