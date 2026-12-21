@@ -47,7 +47,7 @@ MOMENTS = {
 
 
 TONE_WEIGHT = {'frustrated': 0.4, 'abusive': 1.0}
-TONE_RANKS = [(10, 'Saint', '😇'), (25, 'Mostly civil', '🙂'), (50, 'Short fuse', '😤'), (75, 'Hothead', '🔥'), (101, 'Menace', '🤬')]
+TONE_RANKS = [(15, 'Saint', '😇'), (30, 'Mostly civil', '🙂'), (50, 'Short fuse', '😤'), (75, 'Hothead', '🔥'), (101, 'Menace', '🤬')]
 TONE = {'polite': ('🙏', 'Polite', '#34d399'), 'neutral': ('😐', 'All business', '#94a3b8'),
         'frustrated': ('😤', 'Frustrated', '#fbbf24'), 'abusive': ('🤬', 'Abusive', '#fb7185')}
 SKILL_FIXES = {
@@ -87,7 +87,7 @@ def evidence(answer):
             yield where
 
 
-def frustration(answers):
+def frustration(answers, abusive_weight=1):
     """Raven's odds that a session held frustrated or abusive messages, 0 to 1, or None if unscored."""
     answer = answers.get('tone', {})
     odds = answer.get('probabilities')
@@ -95,8 +95,8 @@ def frustration(answers):
         odds = {answer.get('choice'): 1.0}
     if not any(level in odds for level in TONE):
         return None
-    return min(1.0, sum(odds[level] for level in ('frustrated', 'abusive')
-                        if isinstance(odds.get(level), (int, float))))
+    weights = {'frustrated': 1, 'abusive': abusive_weight}
+    return min(1.0, sum(weights[level] * odds[level] for level in weights if isinstance(odds.get(level), (int, float))))
 
 
 def timestamp_of(session):
@@ -119,6 +119,23 @@ def user_message_length(session):
             if text and not text.startswith(('<command-', '<local-command', '[skill instructions injected', '<')):
                 sizes.append(len(text))
     return sum(sizes) / len(sizes) if sizes else None
+
+
+def frustration_score(results):
+    """0-100. Raven's odds that a session held frustrated (or, counted double, abusive) messages, with
+    odds under 10% treated as noise, averaged, then curved so that frustration in about a quarter of
+    sessions reads as roughly 55."""
+    heat = []
+    for _, answers in results:
+        odds = frustration(answers, abusive_weight=2)
+        if odds is not None:
+            heat.append(min(1.0, max(0.0, odds - 0.1) / 0.9))
+    if not heat:
+        return None
+    mean = sum(heat) / len(heat)
+    score = round(100 * (1 - (1 - mean) ** 3.1))
+    rank, face = next((name, icon) for limit, name, icon in TONE_RANKS if score < limit)
+    return score, rank, face, len(heat)
 
 
 def representative(entries):
@@ -612,18 +629,9 @@ def render(out, sessions, days, sample, results, descriptors=None):
     toned = sum(len(rows) for rows in tone.values())
     if toned >= 2:
         heated = len(tone.get('frustrated', [])) + len(tone.get('abusive', []))
-        heat = []
-        for session, answers in sum(tone.values(), []):
-            answer = answers['tone']
-            odds = answer.get('probabilities')
-            if not isinstance(odds, dict):
-                odds = {answer['choice']: 1.0}
-            heat.append(sum(TONE_WEIGHT.get(level, 0) * odds[level] for level in odds
-                            if isinstance(odds[level], (int, float))))
-        score = min(100, round(sum(heat) / len(heat) * 100))
-        rank, face = next((name, icon) for limit, name, icon in TONE_RANKS if score < limit)
+        score, rank, face, _ = frustration_score(results)
         meter = (f'<div class="score"><b>{score}</b><span>/ 100</span><strong>{face} {rank}</strong>'
-                 f'<small>Raven\'s odds that each of your {toned} sessions got frustrated or abusive messages, averaged</small></div>')
+                 f'<small>How often Raven found frustrated or abusive messages across your {toned} sessions, scaled to 100</small></div>')
         rows = ''.join(
             f'<li><span>{TONE[key][0]} {TONE[key][1]}</span><strong>{len(tone.get(key, []))} / {toned}</strong>'
             f'<div class="track" aria-hidden="true"><i style="width:{len(tone.get(key, [])) / toned:.1%};background:{TONE[key][2]}"></i></div></li>'
@@ -654,6 +662,7 @@ def render(out, sessions, days, sample, results, descriptors=None):
             body += f'<div class="grid3">{cards}</div>'
         private.append(slide('delegate', '#fb7185', 'Your temper', 'How Abusive Are You?', lead, body))
 
+    trigger_line = ''
     breakdown = {'Type of work': {}, 'How you steered': {}, 'Time of day': {}, 'Message length': {}, 'Session length': {}}
     for session, answers in results:
         rate = frustration(answers)
@@ -684,6 +693,7 @@ def render(out, sessions, days, sample, results, descriptors=None):
     if len(everything) >= 4 and max(row[1] for row in everything) > min(row[1] for row in everything):
         high = max(everything, key=lambda row: row[1])
         low = min(everything, key=lambda row: row[1])
+        trigger_line = f'Most heated: {high[0].lower()} · calmest: {low[0].lower()}'
         columns = ''
         for title, rows in shown.items():
             items = ''.join(
@@ -857,6 +867,12 @@ def render(out, sessions, days, sample, results, descriptors=None):
     card = '<div class="recap"><h2>Your collaboration mix</h2>' + personality + mix(delegation, total) + '</div>'
     if work:
         card += '<div class="recap"><h2>What brought you back</h2>' + bars(work, total) + '<small>Out of all reviewed sessions</small></div>'
+    scored = frustration_score(results)
+    if scored:
+        score, rank, face, _ = scored
+        card += ('<div class="recap"><h2>Frustration score</h2><div class="mini-score"><b>' + str(score) + '</b><span>/ 100</span>'
+                 f'<strong>{face} {rank}</strong></div>'
+                 + (f'<small>{escape(trigger_line)}</small>' if trigger_line else '') + '</div>')
     busiest = Counter(session['day'] for session in sessions).most_common(1)[0][1]
     card += (f'<p class="fun-stat"><strong>Busiest day:</strong> {busiest:,} '
              f'{"session" if busiest == 1 else "sessions"} started</p>')
