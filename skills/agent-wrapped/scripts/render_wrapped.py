@@ -46,6 +46,11 @@ MOMENTS = {
 }
 
 
+# Model tiers by name. Edit these lists as models change; unknown names count as mid-tier.
+PREMIUM_MODELS = ('opus', 'fable', '-pro', 'o1', 'o3')
+LIGHT_MODELS = ('haiku', 'mini', 'nano', 'flash', 'lite')
+TIERS = {'premium': ('Premium models', '#fb7185'), 'mid': ('Mid-tier models', '#38bdf8'), 'light': ('Light models', '#34d399')}
+COMPLEXITY = ['trivial', 'simple', 'moderate', 'hard']
 TONE_WEIGHT = {'frustrated': 0.4, 'abusive': 1.0}
 TONE_RANKS = [(10, 'Saint', '😇'), (25, 'Mostly civil', '🙂'), (50, 'Short fuse', '😤'), (75, 'Hothead', '🔥'), (101, 'Menace', '🤬')]
 TONE = {'polite': ('🙏', 'Polite', '#34d399'), 'neutral': ('😐', 'All business', '#94a3b8'),
@@ -119,6 +124,34 @@ def user_message_length(session):
             if text and not text.startswith(('<command-', '<local-command', '[skill instructions injected', '<')):
                 sizes.append(len(text))
     return sum(sizes) / len(sizes) if sizes else None
+
+
+def model_tier(name):
+    name = name.lower()
+    if any(mark in name for mark in LIGHT_MODELS):
+        return 'light'
+    return 'premium' if any(mark in name for mark in PREMIUM_MODELS) else 'mid'
+
+
+def session_model(session):
+    """The model that wrote most of a session, read straight from the transcript file."""
+    counts = Counter()
+    try:
+        with open(session['path'], encoding='utf-8') as file:
+            for line in file:
+                if '"model"' not in line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                for holder in (row.get('message'), row.get('payload')):
+                    model = holder.get('model') if isinstance(holder, dict) else None
+                    if isinstance(model, str) and model and not model.startswith('<'):
+                        counts[model] += 1
+    except (OSError, KeyError, TypeError):
+        return None
+    return counts.most_common(1)[0][0] if counts else None
 
 
 def representative(entries):
@@ -703,6 +736,34 @@ def render(out, sessions, days, sample, results, descriptors=None):
                              f'Most heated during <strong>{escape(high[0].lower())}</strong> ({high[1]:.0%} of those sessions), '
                              f'calmest during <strong>{escape(low[0].lower())}</strong> ({low[1]:.0%}). Share of sessions with frustrated or abusive messages.',
                              f'<div class="grid4">{columns}</div>'))
+
+    modeled = []
+    for session, answers in results:
+        model = session_model(session)
+        level = answers.get('complexity', {}).get('score')
+        if model and isinstance(level, (int, float)):
+            modeled.append((session, model_tier(model), model, float(level)))
+    premium = [row for row in modeled if row[1] == 'premium']
+    overkill = sorted((row for row in premium if row[3] < 1.5), key=lambda row: row[3])
+    if len(premium) >= 3 and overkill:
+        tiers = Counter(row[1] for row in modeled)
+        stack = ''.join(f'<i style="flex:{max(tiers[t] / len(modeled) * 100, 1):.1f};background:{TIERS[t][1]}"></i>' for t in TIERS if tiers[t])
+        legend = ''.join(f'<li><b style="background:{TIERS[t][1]}"></b><strong>{percent(tiers[t], len(modeled))}</strong> {TIERS[t][0]}</li>'
+                         for t in TIERS if tiers[t])
+        cards = ''
+        for session, _, model, level in overkill[:3]:
+            index, request = first_request_at(session)
+            if index is None:
+                continue
+            where = {'message': index, 'quote': request, 'role': 'user'}
+            cards += (f'<article class="style" style="--c:#fb7185"><p class="count">{escape(model)} · '
+                      f'difficulty: {COMPLEXITY[min(3, max(0, round(level)))]} · {len(session["state"]):,} entries</p>'
+                      f'{quote_card((session, where), "You asked")}</article>')
+        if cards:
+            private.append(slide('delegate', '#fb7185', 'Your spend', 'Model Overkill',
+                                 f'{len(overkill)} of your {len(premium)} premium-model sessions looked simple enough for a lighter model. '
+                                 'A hint, not a verdict: short can still be hard.',
+                                 f'<div class="stack">{stack}</div><ul class="legend">{legend}</ul><div class="grid3">{cards}</div>'))
 
     lessons = [(key, entries) for key, entries in categories(results, 'lesson', LESSONS) if len(entries) >= 2][:2]
     if lessons:
