@@ -3,6 +3,7 @@ import datetime as dt
 import io
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import tempfile
@@ -153,11 +154,11 @@ class WrappedTest(unittest.TestCase):
         self.assertIn('Building features', private)
         self.assertIn('<strong>0.1.1</strong>', private)
         self.assertIn('aria-haspopup="dialog">View trace</button>', private)
-        self.assertIn('Codex · Entries 1–3 of 3', private)
-        self.assertIn('data-cited><p><b>You · Entry 2 · 2026-02-03T12:00:00Z</b> <strong>Cited entry', private)
+        self.assertIn('Codex · excerpt, entries 1–3 of 3', private)
+        self.assertIn('<b class="cite-badge">★ Cited by Raven</b>', private)
         self.assertIn('Earlier reply to [EMAIL].', private)
         self.assertNotIn('person@example.invalid', private)
-        self.assertIn('Tool result\n&lt;img src=x onerror=alert(1)&gt; private tool result', private)
+        self.assertIn('&lt;img src=x onerror=alert(1)&gt; private tool result', private)
         self.assertNotIn('<img src=x', private)
         self.assertNotIn(str(codex), private)
         self.assertNotIn('Show source', private)
@@ -168,10 +169,10 @@ class WrappedTest(unittest.TestCase):
         self.assertIn('Building features', share)
         self.assertIn('Busiest day:', share)
         self.assertIn('Where You Spent Time', private)
-        self.assertEqual(5, private.split('<script>', 1)[0].count(' data-slide>'))
+        self.assertEqual(5, len(re.findall(r'<(?:section|header) data-slide', private.split('<script>', 1)[0])))
         self.assertIn('aria-label="Slideshow"', private)
         self.assertNotIn('<script>', share)
-        self.assertNotIn(' data-slide>', share)
+        self.assertNotIn('<header data-slide', share)
         for private_value in ('private-project', 'private quote', 'private tool result', 'Earlier reply',
                               'private-1', 'line 1', 'View trace', '<dialog'):
             self.assertNotIn(private_value, share)
