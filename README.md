@@ -66,7 +66,7 @@ The same plugin includes the `agent-wrapped` skill. For a manual install, copy
 `skills/agent-wrapped/` alongside `skills/agent-trace-analyzer/`.
 
 By default, Wrapped **uploads all eligible transcripts** in scope to OpenRouter and
-LangChain's raven-1 service (US), one request per session. There is no second confirmation.
+LangChain's raven-1 service (US), one request per session.
 Use `--preview` to check the scope first, or `--limit N` to review a smaller sample.
 Raven asks preset questions about what you worked on, how you delegated, what you kept
 teaching the agent, and standout sessions. Wrapped writes a private HTML slideshow with one insight per slide and
