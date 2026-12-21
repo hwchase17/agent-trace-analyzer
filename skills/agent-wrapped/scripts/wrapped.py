@@ -23,7 +23,6 @@ except ModuleNotFoundError as exc:
         raise
     sys.exit('Install the agent-trace-analyzer plugin or copy both skill folders side by side.')
 
-MAX_SESSION_BYTES = 2_000_000
 UTC = dt.timezone.utc
 
 
@@ -125,8 +124,8 @@ def prepare(sources, sessions, questions, start, end, limit, skipped):
             continue
         state = trace.redact(session['state'])
         payload = json.dumps({'model': trace.MODEL, 'state': state, 'questions': questions}).encode()
-        if len(payload) > MAX_SESSION_BYTES:
-            skipped['over the Wrapped per-session size limit'] += 1
+        if len(payload) > trace.MAX_BYTES:
+            skipped['over the Raven request size limit'] += 1
             continue
         sample.append(dict(item, state=state, meta=session['meta'], size=len(payload)))
         if limit is not None and len(sample) == limit:

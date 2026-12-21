@@ -82,6 +82,17 @@ class WrappedTest(unittest.TestCase):
                     self.assertIn('100%</strong> No clear style', share)
                     raven.reset_mock()
 
+    def test_reviews_payload_over_two_megabytes(self):
+        self.write('codex', 'large', '2026-02-05', text='A long request. ' * 140_000)
+        with patch.dict(os.environ, {'OPENROUTER_API_KEY': 'test-key'}), patch.object(
+            wrapped.trace.urllib.request, 'urlopen',
+            side_effect=lambda *args, **kwargs: io.StringIO('{"answers":{"work":{"choice":"build"}}}'),
+        ) as send:
+            output = self.invoke('--no-open', '--out-dir', str(self.root / 'large-report'))
+        self.assertIn('Raven reviewed 3/3 selected sessions', output)
+        self.assertEqual(3, send.call_count)
+        self.assertGreater(max(len(call.args[0].data) for call in send.call_args_list), 2_000_000)
+
     def test_unidentified_running_session_blocks_upload(self):
         with patch.object(wrapped.trace, 'call_raven') as raven:
             for current in [None, 'act', 'unknown']:
