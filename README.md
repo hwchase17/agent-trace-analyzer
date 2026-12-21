@@ -81,9 +81,11 @@ python3 skills/agent-wrapped/scripts/wrapped.py --year 2026 --preview
 Omit `--preview` to generate the report and open the private HTML in your default browser.
 Use `--no-open` to save both files without launching a browser. Wrapped uses complete sessions within the selected
 UTC dates. Use `--start`, `--end`, `--source`, `--limit`, or `--exclude` to narrow the sample.
-When running inside an agent, pass `--active-source` with the host agent to exclude its
-newest transcript and `--exclude ID` for the actual running session if known. No report is
-created if Raven can't review the sample.
+Use `--exclude-project NAME` to leave out an exact project (repeat as needed).
+When running inside an agent, pass `--active-source` with the host agent and
+`--current-session ID` with its full running transcript ID. Wrapped stops before uploading
+if it cannot identify the running transcript; if you don't know the ID, review only the other
+agent with `--source`. No report is created if Raven can't review the sample.
 
 ## Privacy: read this
 

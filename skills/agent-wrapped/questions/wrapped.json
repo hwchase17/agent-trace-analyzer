@@ -39,16 +39,16 @@
     "type": "noul",
     "instructions": "Did the agent land a verified result with little user steering?",
     "criteria": {
-      "true": "A requested result is shown and independently verified by a check, tool output, or user confirmation. Quote the request and the verification.",
-      "false": "Unverified claims, repeated steering, or incomplete work."
+      "true": "A requested result is shown and independently verified by a check, tool output, or user confirmation. Quote the request and a short readable verification, not raw JSON.",
+      "false": "Unverified claims, repeated steering, incomplete work, or trivial maintenance such as a routine version bump."
     }
   },
   "comeback": {
     "type": "noul",
     "instructions": "Did the agent recover from a substantial setback and verify that the recovery worked?",
     "criteria": {
-      "true": "There is a concrete nontrivial setback, a change of approach, and evidence of successful recovery. Quote the setback and verification separately.",
-      "false": "Routine retries, no verified recovery, or no real setback."
+      "true": "There is a concrete nontrivial setback, a change of approach, and evidence of successful recovery. Quote the setback and a short readable verification separately, not raw JSON.",
+      "false": "Routine retries, loading a missing API key or environment variable, no verified recovery, or no real setback."
     }
   },
   "rabbit_hole": {

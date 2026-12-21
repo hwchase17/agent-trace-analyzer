@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'skills/agent-wrapped/scripts'))
 import wrapped
+from render_wrapped import evidence
 
 
 class WrappedTest(unittest.TestCase):
@@ -26,16 +27,17 @@ class WrappedTest(unittest.TestCase):
         self.addCleanup(sources.stop)
         self.write('claude-code', 'private-1', '2026-02-02')
         self.write('codex', 'private-2', '2026-02-03')
-        active = self.write('claude-code', 'active', '2026-02-04')
-        os.utime(active, (2_000_000_000, 2_000_000_000))
+        self.write('claude-code', 'active', '2026-02-04')
+        newest = self.sources['claude-code']['root'] / 'private-project/private-1.jsonl'
+        os.utime(newest, (2_000_000_000, 2_000_000_000))
         self.write('codex', 'old', '2025-12-31')
 
-    def write(self, source, name, day, text='test <script> & private quote'):
+    def write(self, source, name, day, text='test <script> & private quote **0.1.1**'):
         folder = self.sources[source]['root'] / 'private-project'
         folder.mkdir(exist_ok=True)
         stamp = f'{day}T12:00:00Z'
         if source == 'codex':
-            path = folder / f'rollout-{name}.jsonl'
+            path = folder / f'rollout-{day}T12-00-00-{name}.jsonl'
             rows = [{'type': 'session_meta', 'payload': {'id': name, 'cwd': '/private-project'}},
                     {'type': 'response_item', 'timestamp': stamp, 'payload': {
                         'type': 'message', 'role': 'user', 'content': [{'type': 'input_text', 'text': text}]}}]
@@ -45,10 +47,11 @@ class WrappedTest(unittest.TestCase):
         path.write_text('\n'.join(map(json.dumps, rows)))
         return path
 
-    def invoke(self, *args):
+    def invoke(self, *args, current='active'):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            wrapped.main(['--year', '2026', '--active-source', 'claude-code', *args])
+            session_flag = ['--current-session', current] if current is not None else []
+            wrapped.main(['--year', '2026', '--active-source', 'claude-code', *session_flag, *args])
         return output.getvalue()
 
     def test_preview_is_local_and_shows_scope(self):
@@ -62,6 +65,30 @@ class WrappedTest(unittest.TestCase):
             self.assertNotIn("'active'", output)
             self.assertNotIn("'old'", output)
             raven.assert_not_called()
+
+    def test_unidentified_running_session_blocks_upload(self):
+        with patch.object(wrapped.trace, 'call_raven') as raven:
+            for current in [None, 'act', 'unknown']:
+                with self.subTest(current=current), self.assertRaisesRegex(SystemExit, 'Nothing uploaded'):
+                    self.invoke(current=current)
+            raven.assert_not_called()
+            self.assertIn('private-2', self.invoke('--source', 'codex', '--preview', current=None))
+
+    def test_codex_requires_full_unique_rollout_id(self):
+        with patch.object(wrapped.trace, 'call_raven') as raven:
+            output = self.invoke('--active-source', 'codex', '--preview', current='private-2')
+            self.assertNotIn("'private-2'", output)
+            self.assertIn('private-1', output)
+            with self.assertRaisesRegex(SystemExit, 'Nothing uploaded'):
+                self.invoke('--active-source', 'codex', current='2')
+            self.write('codex', 'private-2', '2026-02-04')
+            with self.assertRaisesRegex(SystemExit, 'Nothing uploaded'):
+                self.invoke('--active-source', 'codex', current='private-2')
+            raven.assert_not_called()
+
+    def test_project_exclusion(self):
+        with self.assertRaisesRegex(SystemExit, 'No eligible sessions'):
+            self.invoke('--preview', '--exclude-project', 'private-project')
 
     def test_raven_required_and_share_contains_only_aggregates(self):
         out = self.root / 'reports'
@@ -80,6 +107,8 @@ class WrappedTest(unittest.TestCase):
             block = 0
             quote_path = [0, 'content', block, 'text']
             return {'answers': {'work': {'choice': 'build', 'evidence': [
+                {'sources': [{'path': quote_path, 'start': 0, 'end': 100}]}
+            ]}, 'delegation': {'choice': 'pair', 'evidence': [
                 {'sources': [{'path': quote_path, 'start': 0, 'end': 100}]}
             ]}, 'lesson': {'choice': 'verify', 'evidence': [
                 {'sources': [{'path': quote_path, 'start': 0, 'end': 100}]}
@@ -102,9 +131,22 @@ class WrappedTest(unittest.TestCase):
         share = (out / 'wrapped-share.html').read_text()
         self.assertIn('&lt;script&gt; &amp; private quote', private)
         self.assertIn('What You Kept Teaching Your Agent', private)
-        self.assertIn('Building features · 2 reviewed', share)
+        self.assertIn('Building features', private)
+        self.assertIn('<strong>0.1.1</strong>', private)
+        self.assertIn('<details><summary>Source</summary>', private)
+        self.assertIn('The Pair Programmer', share)
+        self.assertIn('<dt>Sessions</dt><dd>2</dd>', share)
         for private_value in ('private-project', 'private quote', 'private-1', 'line 1'):
             self.assertNotIn(private_value, share)
+
+    def test_structured_quotes_are_not_eligible_evidence(self):
+        answer = {'evidence': [{'where': [
+            {'line': 1, 'quote': '{"result": true}'},
+            {'line': 2, 'quote': '[{"result": true}]'},
+            {'line': 3, 'quote': '```json\n{}\n```'},
+            {'line': 4, 'quote': 'The regression test passed.'},
+        ]}]}
+        self.assertEqual([4], [item['line'] for item in evidence(answer)])
 
     def test_sampling_rotates_agents_months_and_projects(self):
         rows = [{'source': tool, 'day': dt.date(2026, month, day), 'project': project,
