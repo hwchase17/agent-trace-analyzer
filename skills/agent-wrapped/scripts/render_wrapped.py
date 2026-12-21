@@ -39,14 +39,6 @@ STYLE_COLORS = {'handoff': '#fb7185', 'pair': '#38bdf8', 'blueprint': '#a78bfa',
                 'director': '#34d399', 'reviewer': '#f472b6'}
 LESSON_ICONS = {'verify': '✅', 'scope': '🎯', 'approval': '🛑', 'conventions': '📐', 'brevity': '✂️'}
 MOMENTS = {
-    'clean_win': dict(
-        title='Cleanest Win', icon='🏆', color='#34d399', kicker='Win',
-        lead='The session where the agent got it done, then proved it, with almost no steering from you.',
-        labels=['The work', 'The check', 'The confirmation']),
-    'comeback': dict(
-        title='Best Comeback', icon='🔥', color='#fb923c', kicker='Comeback',
-        lead='The session that went sideways, then got fixed and proved fixed.',
-        labels=['The setback', 'The proof it worked', 'The recovery']),
     'rabbit_hole': dict(
         title='Biggest Rabbit Hole', icon='🕳️', color='#a78bfa', kicker='Rabbit hole',
         lead='The session that kept circling: dead ends, resets, and sometimes a nudge to get out.',
