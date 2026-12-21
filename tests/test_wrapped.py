@@ -130,9 +130,17 @@ class WrappedTest(unittest.TestCase):
                 self.invoke('--out-dir', str(out))
         self.assertFalse(out.exists())
 
+        codex = next(self.sources['codex']['root'].glob('*/rollout-*-private-2.jsonl'))
+        meta, citation = map(json.loads, codex.read_text().splitlines())
+        earlier = {'type': 'response_item', 'payload': {'type': 'message', 'role': 'assistant',
+                   'content': [{'type': 'output_text', 'text': 'Earlier reply to person@example.invalid.'}]}}
+        later = {'type': 'response_item', 'payload': {'type': 'custom_tool_call_output',
+                 'output': '<img src=x onerror=alert(1)> private tool result'}}
+        codex.write_text('\n'.join(map(json.dumps, [meta, earlier, citation, later])))
+
         def raven(state, questions, key):
-            block = 0
-            quote_path = [0, 'content', block, 'text']
+            index = 1 if state[0].get('type') == 'message' else 0
+            quote_path = [index, 'content', 0, 'text']
             return {'answers': {'work': {'choice': 'build', 'evidence': [
                 {'sources': [{'path': quote_path, 'start': 0, 'end': 100}]}
             ]}, 'delegation': {'choice': 'pair', 'evidence': [
@@ -160,7 +168,15 @@ class WrappedTest(unittest.TestCase):
         self.assertIn('What You Kept Teaching Your Agent', private)
         self.assertIn('Building features', private)
         self.assertIn('<strong>0.1.1</strong>', private)
-        self.assertIn('<details><summary>Show source</summary>', private)
+        self.assertIn('aria-haspopup="dialog">View trace</button>', private)
+        self.assertIn('Codex · Entries 1–3 of 3', private)
+        self.assertIn('data-cited><p><b>You · Entry 2 · 2026-02-03T12:00:00Z</b> <strong>Cited entry', private)
+        self.assertIn('Earlier reply to [EMAIL].', private)
+        self.assertNotIn('person@example.invalid', private)
+        self.assertIn('Tool result\n&lt;img src=x onerror=alert(1)&gt; private tool result', private)
+        self.assertNotIn('<img src=x', private)
+        self.assertNotIn(str(codex), private)
+        self.assertNotIn('Show source', private)
         self.assertIn('The Pair Programmer', share)
         self.assertIn('2 selected of 2 sessions in scope · 2 reviewed', share)
         self.assertIn('2026-02-02 to 2026-02-03 UTC', share)
@@ -172,7 +188,8 @@ class WrappedTest(unittest.TestCase):
         self.assertIn('aria-label="Slideshow"', private)
         self.assertNotIn('<script>', share)
         self.assertNotIn(' data-slide>', share)
-        for private_value in ('private-project', 'private quote', 'private-1', 'line 1'):
+        for private_value in ('private-project', 'private quote', 'private tool result', 'Earlier reply',
+                              'private-1', 'line 1', 'View trace', '<dialog'):
             self.assertNotIn(private_value, share)
 
     def test_structured_quotes_are_not_eligible_evidence(self):

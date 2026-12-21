@@ -3,6 +3,7 @@ from base64 import b64encode
 from collections import Counter
 from hashlib import sha256
 from html import escape
+import json
 import os
 import re
 
@@ -81,15 +82,59 @@ def categories(results, question, labels):
     return sorted(ranked.items(), key=lambda item: (-len(item[1]), item[0]))
 
 
+def trace_text(item):
+    parts = []
+    for block in item.get('content', [item]):
+        kind = block.get('type')
+        if kind in ('tool_use', 'custom_tool_call'):
+            label = f'Tool call: {block.get("name") or "Unknown tool"}'
+            value = block.get('input', '')
+        elif kind in ('tool_result', 'custom_tool_call_output'):
+            label = 'Tool result'
+            value = block.get('content', block.get('output', ''))
+        else:
+            if block.get('text'):
+                parts.append(block['text'])
+            continue
+        parts.append(label + '\n' + (value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)))
+    text = '\n\n'.join(parts)
+    return text[:3000] + '\n[Entry truncated]' if len(text) > 3000 else text
+
+
+def trace_dialog(session, where):
+    state = session['state']
+    cited = where['message']
+    if not 0 <= cited < len(state):
+        return ''
+    start, stop = max(0, cited - 4), min(len(state), cited + 5)
+    rows = []
+    for i in range(start, stop):
+        item = state[i]
+        role = {'user': 'You', 'assistant': 'Agent'}.get(item.get('role'), 'Tool')
+        if item.get('content') and all(block.get('type') == 'tool_result' for block in item['content']):
+            role = 'Tool'
+        stamp = session['meta'][i].get('timestamp')
+        meta = f'{role} · Entry {i + 1}' + (f' · {stamp}' if stamp else '')
+        flag = ' <strong>Cited entry</strong>' if i == cited else ''
+        rows.append(f'<div class="trace-entry"{" data-cited" if flag else ""}>'
+                    f'<p><b>{escape(meta)}</b>{flag}</p><div class="trace-text">{escape(trace_text(item))}</div></div>')
+    source = SOURCES[session['source']]
+    return ('<button type="button" class="trace-button" data-view-trace aria-haspopup="dialog">View trace</button>'
+            '<dialog class="trace-dialog" aria-label="Trace context">'
+            '<div class="trace-heading"><div><h2>Trace context</h2>'
+            f'<small>{source} · Entries {start + 1}–{stop} of {len(state)}</small></div>'
+            '<form method="dialog"><button type="submit" class="trace-button" autofocus>Close</button></form></div>'
+            '<div class="trace-scroll" tabindex="0" role="region" aria-label="Trace entries">' + ''.join(rows) + '</div></dialog>')
+
+
 def excerpts(entries):
     markup = []
     for session, where in entries:
         quote = ' '.join(where['quote'].split())
         if len(quote) > 400:
             quote = (quote[:401].rsplit(' ', 1)[0] or quote[:400])[:400] + '…'
-        label = f'{SOURCES[session["source"]]} · {session["id"]} · line {where["line"]}'
         markup.append(f'<figure><blockquote>{inline_markdown(quote)}</blockquote>'
-                      f'<figcaption><details><summary>Show source</summary>{escape(label)}<br>{escape(str(session["path"]))}</details></figcaption></figure>')
+                      f'<figcaption>{trace_dialog(session, where)}</figcaption></figure>')
     return ''.join(markup)
 
 
@@ -154,7 +199,18 @@ SLIDE_SCRIPT = """(() => {
   }
   previous.addEventListener('click', () => show(index - 1));
   next.addEventListener('click', () => show(index + 1));
+  for (const button of document.querySelectorAll('[data-view-trace]')) {
+    const dialog = button.nextElementSibling;
+    const entries = dialog.querySelector('.trace-scroll');
+    const cited = entries.querySelector('[data-cited]');
+    button.addEventListener('click', () => {
+      dialog.showModal();
+      entries.scrollTop += cited.getBoundingClientRect().top - entries.getBoundingClientRect().top;
+    });
+    dialog.addEventListener('close', () => button.focus({preventScroll: true}));
+  }
   document.addEventListener('keydown', event => {
+    if (document.querySelector('.trace-dialog[open]')) return;
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     if (window.getSelection()?.type === 'Range') return;
@@ -206,8 +262,22 @@ small,figcaption {{font-size:.75rem;line-height:1.25rem;color:var(--muted);overf
 figure {{display:grid;gap:4px;border-inline-start:2px solid var(--tint-border);padding-inline-start:12px}}
 blockquote, li {{overflow-wrap:anywhere}}
 ul {{padding-inline-start:24px}}
-summary {{cursor:pointer;width:max-content;font-weight:600;color:var(--accent)}}
-summary:focus-visible {{outline:2px solid var(--accent);outline-offset:2px}}
+.trace-button {{min-height:44px;padding:0 12px;border:1px solid var(--tint-border);border-radius:var(--radius-lg);
+background:var(--panel);color:var(--accent);font:inherit;font-size:.875rem;font-weight:600;cursor:pointer}}
+.trace-button:hover {{background:var(--tint)}}
+.trace-button:focus-visible,.trace-scroll:focus-visible {{outline:2px solid var(--accent);outline-offset:2px}}
+.trace-dialog {{width:min(42rem,calc(100% - 32px));max-height:min(42rem,calc(100% - 32px));padding:16px;
+border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);color:var(--ink);overflow:hidden}}
+.trace-dialog[open] {{display:flex;flex-direction:column;gap:12px}}
+.trace-dialog::backdrop {{background:rgb(0 0 0 / .55)}}
+.trace-heading {{display:flex;justify-content:space-between;align-items:start;gap:12px}}
+.slideshow .trace-heading h2 {{font-size:1.25rem;line-height:1.5}}
+.trace-scroll {{display:grid;gap:8px;overflow:auto;min-height:0;overscroll-behavior:contain}}
+.trace-entry {{min-width:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--panel)}}
+.trace-entry[data-cited] {{border-color:var(--accent);background:var(--tint)}}
+.trace-entry p {{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;font-size:.75rem;color:var(--muted)}}
+.trace-entry strong {{color:var(--accent)}}
+.trace-text {{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px;font-size:.875rem}}
 .archetype {{display:flex;align-items:flex-start;gap:12px}}
 .archetype strong {{font-size:1.25rem;line-height:1.2}}
 .archetype p {{color:var(--muted)}}

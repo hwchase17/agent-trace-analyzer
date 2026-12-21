@@ -70,8 +70,8 @@ LangChain's raven-1 service (US), one request per session. There is no second co
 Use `--preview` to check the scope first, or `--limit N` to review a smaller sample.
 Raven asks preset questions about what you worked on, how you delegated, what you kept
 teaching the agent, and standout sessions. Wrapped writes a private HTML slideshow with one insight per slide and
-transcript evidence and a separate share card with aggregate categories only, no quotes,
-paths, or project names.
+transcript evidence. **View trace** opens the cited entry and nearby transcript context offline.
+The separate share card contains aggregate categories only, no quotes, paths, or project names.
 
 To see what would be sent without uploading anything:
 
