@@ -84,7 +84,6 @@ class WrappedTest(unittest.TestCase):
                     self.assertEqual(expected, raven.call_count)
                     share = share_slide((self.root / label / 'wrapped.html').read_text())
                     self.assertIn(f'{expected} selected of 52 sessions in scope · {expected} reviewed', share)
-                    self.assertIn('100%</strong> No clear style', share)
                     raven.reset_mock()
 
     def test_reviews_payload_over_two_megabytes(self):
@@ -167,14 +166,12 @@ class WrappedTest(unittest.TestCase):
         self.assertNotIn('<img src=x', private)
         self.assertNotIn(str(codex), private)
         self.assertNotIn('Show source', private)
-        self.assertIn('The Pair Programmer', share)
         self.assertIn('2 selected of 2 sessions in scope · 2 reviewed', share)
         self.assertIn('2026-02-02 to 2026-02-03 UTC', share)
-        self.assertIn('100%</strong> The Pair Programmer', share)
         self.assertIn('Building features', share)
         self.assertIn('Busiest day:', share)
         self.assertNotIn('Where You Spent Time', private)
-        self.assertEqual(5, len(re.findall(r'<(?:section|header) data-slide', private.split('<script>', 1)[0])))
+        self.assertEqual(4, len(re.findall(r'<(?:section|header) data-slide', private.split('<script>', 1)[0])))
         self.assertIn('aria-label="Slideshow"', private)
         self.assertNotIn('<script>', share)
         self.assertNotIn('<header data-slide', share)

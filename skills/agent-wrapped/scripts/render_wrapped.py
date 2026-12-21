@@ -12,14 +12,14 @@ SOURCES = {'claude-code': 'Claude Code', 'codex': 'Codex'}
 WORK = {'build': 'Building features', 'debug': 'Debugging problems', 'refine': 'Refining existing work',
         'verify': 'Testing and reviewing', 'explore': 'Exploring ideas', 'ship': 'Shipping changes'}
 ARCHETYPES = {
-    'handoff': ('The Delegator', '↗', 'You set the destination and let the agent find the route.'),
-    'pair': ('The Pair Programmer', '⇄', 'You trade turns and steer as the work unfolds.'),
-    'blueprint': ('The Architect', '◇', 'You draw the blueprint up front, then hand over the build.'),
-    'sounding_board': ('The Sounding Board', '◌', 'You pressure-test ideas before picking a direction.'),
-    'director': ('The Director', '➤', 'You call the next move, one short instruction at a time.'),
-    'reviewer': ('The Reviewer', '✎', 'You let the agent build, then critique and refine what comes back.'),
+    'architect': ('The Architect', '◇', 'You write the spec up front, then let the agent build.'),
+    'foreman': ('The Foreman', '⚑', 'You specify the work up front and keep a close eye on it.'),
+    'delegator': ('The Delegator', '↗', 'You state the goal and let the agent go.'),
+    'pair': ('The Pair Programmer', '⇄', 'You work it out together as the work unfolds.'),
 }
 STYLES = {key: value[0] for key, value in ARCHETYPES.items()}
+QUADRANT = {(True, False): 'architect', (True, True): 'foreman', (False, False): 'delegator', (False, True): 'pair'}
+PLAN_HIGH, STEER_HIGH = 250, 4
 LESSONS = {
     'verify': 'Verify the result before claiming it works.',
     'scope': 'Keep edits focused on the requested change.',
@@ -35,8 +35,7 @@ WORK_INFO = {
     'explore': ('🧭', 'Learn, brainstorm, or investigate, with no change requested.', '#fbbf24'),
     'ship': ('🚀', 'Release, deploy, or otherwise deliver finished work.', '#f472b6'),
 }
-STYLE_COLORS = {'handoff': '#fb7185', 'pair': '#38bdf8', 'blueprint': '#a78bfa', 'sounding_board': '#fbbf24',
-                'director': '#34d399', 'reviewer': '#f472b6'}
+STYLE_COLORS = {'architect': '#a78bfa', 'foreman': '#fbbf24', 'delegator': '#fb7185', 'pair': '#38bdf8'}
 LESSON_ICONS = {'verify': '✅', 'scope': '🎯', 'approval': '🛑', 'conventions': '📐', 'brevity': '✂️'}
 MOMENTS = {
     'rabbit_hole': dict(
@@ -136,6 +135,85 @@ def frustration_score(results):
     score = round(100 * (1 - (1 - mean) ** 3.1))
     rank, face = next((name, icon) for limit, name, icon in TONE_RANKS if score < limit)
     return score, rank, face, len(heat)
+
+
+PASTE = re.compile(r'<pasted_content[^>]*>.*?</pasted_content>|\[Pasted text[^\]]*\]|\[Image[^\]]*\]|https?://\S+', re.S)
+SPEC = re.compile(r'(?m)^\s*(?:\d+[.)]|[-*])\s|`[^`\n]+`|\b[\w/-]+\.(?:py|go|ts|tsx|js|md|json|yaml|toml)\b|'
+                  r"\b(?:must|never|do not|don't|only|acceptance|constraint)\b", re.I)
+HARNESS = ('<command-', '<local-command', '<task-notification', '<system-reminder', '<bash-', '[skill instructions', '[Request interrupted')
+
+
+def grid_metrics(session):
+    """(plan, steer) for a session: how specified the opening request was, and how many messages followed it."""
+    if len(session['state']) < 8:
+        return None
+    messages = []
+    for item in session['state']:
+        if item.get('role') != 'user' or not isinstance(item.get('content'), list):
+            continue
+        text = ' '.join((b.get('text') or '') for b in item['content'] if isinstance(b, dict) and b.get('type') == 'text').strip()
+        if text and not text.startswith(HARNESS):
+            messages.append(text)
+    if not messages:
+        return None
+    opening = ' '.join(PASTE.sub(' ', messages[0]).split())
+    return len(opening) + 60 * len(SPEC.findall(opening)), len(messages) - 1
+
+
+def grid_points(results):
+    points = []
+    for session, answers in results:
+        metrics = grid_metrics(session)
+        if metrics:
+            plan, steer = metrics
+            work = answers.get('work', {}).get('choice')
+            points.append({'session': session, 'plan': plan, 'steer': steer, 'work': work,
+                           'quadrant': QUADRANT[(plan >= PLAN_HIGH, steer >= STEER_HIGH)]})
+    return points
+
+
+def grid_svg(points):
+    import math
+    import zlib
+    width, height, left, top, right, bottom = 560, 340, 46, 12, 10, 40
+    pw, ph = width - left - right, height - top - bottom
+
+    def x_of(plan):
+        return left + pw * min(1.0, max(0.0, (math.log10(max(plan, 10)) - 1) / (math.log10(3000) - 1)))
+
+    def y_of(steer):
+        return top + ph * (1 - min(1.0, math.sqrt(min(steer, 36)) / 6))
+
+    gx, gy = x_of(PLAN_HIGH), y_of(STEER_HIGH)
+    out = [f'<svg viewBox="0 0 {width} {height}" role="img" aria-label="Each session placed by how much you planned and how much you steered" class="gridsvg">']
+    for (plan_high, steer_high), key in QUADRANT.items():
+        x0, x1 = (gx, left + pw) if plan_high else (left, gx)
+        y0, y1 = (top, gy) if steer_high else (gy, top + ph)
+        out.append(f'<rect x="{x0:.1f}" y="{y0:.1f}" width="{x1 - x0:.1f}" height="{y1 - y0:.1f}" fill="{STYLE_COLORS[key]}" opacity=".07"/>')
+        tx = x1 - 8 if plan_high else x0 + 8
+        ty = y0 + 18 if steer_high else y1 - 10
+        out.append(f'<text x="{tx:.1f}" y="{ty:.1f}" text-anchor="{"end" if plan_high else "start"}" class="gq" fill="{STYLE_COLORS[key]}">'
+                   f'{ARCHETYPES[key][1]} {ARCHETYPES[key][0]}</text>')
+    out.append(f'<line x1="{gx:.1f}" y1="{top}" x2="{gx:.1f}" y2="{top + ph}" class="gl"/><line x1="{left}" y1="{gy:.1f}" x2="{left + pw}" y2="{gy:.1f}" class="gl"/>')
+    out.append(f'<rect x="{left}" y="{top}" width="{pw}" height="{ph}" fill="none" class="gl"/>')
+    for point in points:
+        seed = zlib.crc32(point['session']['id'].encode())
+        jx, jy = (seed % 11 - 5) * 0.9, (seed // 11 % 11 - 5) * 0.9
+        color = WORK_INFO.get(point['work'], (0, 0, '#94a3b8'))[2]
+        out.append(f'<circle cx="{x_of(point["plan"]) + jx:.1f}" cy="{y_of(point["steer"]) + jy:.1f}" r="4.5" fill="{color}" opacity=".75"/>')
+    plans = sorted(point['plan'] for point in points)
+    steers = sorted(point['steer'] for point in points)
+    mx, my = x_of(plans[len(plans) // 2]), y_of(steers[len(steers) // 2])
+    out.append(f'<circle cx="{mx:.1f}" cy="{my:.1f}" r="9" fill="none" stroke="#fff" stroke-width="2.5"/>'
+               f'<circle cx="{mx:.1f}" cy="{my:.1f}" r="2.5" fill="#fff"/>')
+    for plan, label in ((10, '10'), (PLAN_HIGH, f'{PLAN_HIGH}'), (3000, '3,000+')):
+        out.append(f'<text x="{x_of(plan):.1f}" y="{top + ph + 14}" text-anchor="middle" class="ga">{label}</text>')
+    for steer, label in ((0, '0'), (STEER_HIGH, f'{STEER_HIGH}'), (36, '36+')):
+        out.append(f'<text x="{left - 6}" y="{y_of(steer) + 4:.1f}" text-anchor="end" class="ga">{label}</text>')
+    out.append(f'<text x="{left + pw / 2}" y="{height - 6}" text-anchor="middle" class="gt">Plans up front: characters in your opening request →</text>')
+    out.append(f'<text transform="translate({12} {top + ph / 2}) rotate(-90)" text-anchor="middle" class="gt">Steers while it works: your messages →</text>')
+    out.append('</svg>')
+    return ''.join(out), (plans[len(plans) // 2], steers[len(steers) // 2])
 
 
 def representative(entries):
@@ -410,11 +488,11 @@ def percent(count, total):
     return '&lt;1%' if 0 < count * 100 < total else f'{count / total:.0%}'
 
 
-def mix(ranked, total, colors=True):
-    rows = [(STYLES[key], len(entries), STYLE_COLORS[key]) for key, entries in ranked]
+def mix(ranked, total):
+    rows = [(STYLES[key], count, STYLE_COLORS[key]) for key, count in ranked]
     remaining = total - sum(count for _, count, _ in rows)
     if remaining:
-        rows.append(('No clear style', remaining, '#475569'))
+        rows.append(('Too short to place', remaining, '#475569'))
     stack = ''.join(f'<i style="flex:{max(count / total * 100, 1):.1f};background:{color}"></i>' for _, count, color in rows)
     legend = ''.join(f'<li><b style="background:{color}"></b><strong>{percent(count, total)}</strong> {label}</li>'
                      for label, count, color in rows)
@@ -608,18 +686,30 @@ def render(out, sessions, days, sample, results, descriptors=None):
                              'What you came to the agent for, session by session.',
                              f'<div class="stack">{stack}</div><ul class="legend">{legend}</ul><div class="grid3">{cards}</div>'))
 
-    delegation = categories(results, 'delegation', STYLES)
-    if delegation:
-        cards = ''
-        for key, entries in delegation[:4]:
-            name, icon, description = ARCHETYPES[key]
-            cards += (f'<article class="style" style="--c:{STYLE_COLORS[key]}"><div class="style-top">'
-                      f'<span class="icon big-icon">{icon}</span><div><h3>{name}</h3>'
-                      f'<p class="count">{len(entries)} of {total} sessions</p></div></div><p class="desc">{description}</p>'
-                      f'{quote_card(representative(entries), role=False)}</article>')
-        private.append(slide('delegate', '#22d3ee', 'Your style', 'How You Delegate',
-                             'Do you hand over the keys, steer turn by turn, or think out loud? Raven read how each session was run.',
-                             mix(delegation, total) + f'<div class="grid4">{cards}</div>'))
+    points = grid_points(results)
+    delegation = sorted(Counter(point['quadrant'] for point in points).items(), key=lambda item: (-item[1], item[0]))
+    by_session = {point['session']['id']: point['quadrant'] for point in points}
+    if len(points) >= 6:
+        svg, (median_plan, median_steer) = grid_svg(points)
+        rows = ''.join(
+            f'<li style="--c:{STYLE_COLORS[key]}"><span class="mark" aria-hidden="true">{ARCHETYPES[key][1]}</span>'
+            f'<div><strong>{ARCHETYPES[key][0]}</strong><small>{ARCHETYPES[key][2]}</small>'
+            f'<div class="track" aria-hidden="true"><i style="width:{count / len(points):.0%};background:{STYLE_COLORS[key]}"></i></div></div>'
+            f'<b>{percent(count, len(points))}</b></li>' for key, count in delegation)
+        used = Counter(point['work'] for point in points if point['work'] in WORK_INFO).most_common(5)
+        legend = ''.join(f'<li><b style="background:{WORK_INFO[key][2]}"></b>{WORK[key]}</li>' for key, _ in used)
+        top_key, top_count = delegation[0]
+        if top_count / len(points) >= 0.4:
+            lead = f'You mostly work as {ARCHETYPES[top_key][0]} ({percent(top_count, len(points))} of {len(points)} sessions).'
+        else:
+            second = delegation[1] if len(delegation) > 1 else None
+            lead = (f'You don\'t have one style. You are {ARCHETYPES[top_key][0]} {percent(top_count, len(points))} of the time'
+                    + (f' and {ARCHETYPES[second[0]][0]} {percent(second[1], len(points))}.' if second else '.'))
+        note = (f'Median opening request: {median_plan:,} characters (pasted text left out). Median messages from you after it: {median_steer}. '
+                f'Plans a lot = {PLAN_HIGH}+ characters or a structured spec; hands-on = {STEER_HIGH}+ follow-up messages.')
+        private.append(slide('delegate', '#22d3ee', 'Your style', 'How You Delegate', lead,
+                             f'<div class="gridviz">{svg}<div class="gridside"><ul class="quads">{rows}</ul>'
+                             f'<ul class="legend">{legend}</ul><p class="count">{escape(note)}</p></div></div>'))
 
     tone = {}
     for session, answers in results:
@@ -668,10 +758,11 @@ def render(out, sessions, days, sample, results, descriptors=None):
         rate = frustration(answers)
         if rate is None:
             continue
-        for title, question, labels in (('Type of work', 'work', WORK), ('How you steered', 'delegation', STYLES)):
-            choice = answers.get(question, {}).get('choice')
-            if choice in labels:
-                breakdown[title].setdefault(labels[choice], []).append(rate)
+        choice = answers.get('work', {}).get('choice')
+        if choice in WORK:
+            breakdown['Type of work'].setdefault(WORK[choice], []).append(rate)
+        if session['id'] in by_session:
+            breakdown['How you steered'].setdefault(STYLES[by_session[session['id']]], []).append(rate)
         started = timestamp_of(session)
         if started is not None:
             hour = started.hour
@@ -860,11 +951,9 @@ def render(out, sessions, days, sample, results, descriptors=None):
     body = ''.join(private) or ('<section data-slide class="where" style="--a:#7c5cff"><div class="fit"><h2>No Supported Findings</h2>'
                                 '<p class="lead">No findings had enough transcript evidence.</p></div></section>')
     personality = '<p class="lead">No single collaboration style stood out.</p>'
-    if delegation and len(delegation[0][1]) >= 2:
-        key, entries = delegation[0]
-        if len(delegation) == 1 or len(entries) > len(delegation[1][1]):
-            personality = archetype(key)
-    card = '<div class="recap"><h2>Your collaboration mix</h2>' + personality + mix(delegation, total) + '</div>'
+    if delegation and delegation[0][1] / max(len(points), 1) >= 0.4:
+        personality = archetype(delegation[0][0])
+    card = ('<div class="recap"><h2>Your collaboration mix</h2>' + personality + mix(delegation, total) + '</div>') if delegation else ''
     if work:
         card += '<div class="recap"><h2>What brought you back</h2>' + bars(work, total) + '<small>Out of all reviewed sessions</small></div>'
     scored = frustration_score(results)

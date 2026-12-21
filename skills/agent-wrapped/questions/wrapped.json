@@ -12,19 +12,6 @@
       "other": "Mixed, different, or unclear goal."
     }
   },
-  "delegation": {
-    "type": "choice",
-    "instructions": "How did the human run this session? Count observable behavior: how many messages they sent after the first, what those messages did, and how long they were. Do not judge by the length of the first prompt alone or by the quality of the result. Quote complete natural-language passages from the human that show the style. Pick pair only when no other style fits better. Choose other if no excerpt demonstrates a style.",
-    "criteria": {
-      "handoff": "Gave one outcome-level request and let the agent run. After the first message the human sent at most two substantive messages, such as approving, answering a question, or a brief check-in.",
-      "blueprint": "Opened with a detailed plan or spec (numbered steps, named files, explicit constraints or acceptance criteria), then mostly let the agent execute with few further messages.",
-      "director": "Fed the agent a sequence of short, separate instructions, usually one task each (for example: now add X, then rename Y, then commit). The agent executes each and the human moves on without discussing or critiquing the approach.",
-      "reviewer": "Let the agent produce work, then mostly responded by critiquing or asking for revisions to the finished result (this looks wrong, make it smaller, change the wording), often after viewing output, screenshots or diffs.",
-      "pair": "Steered one evolving task by redirecting, correcting, or answering questions while the agent was mid-work, in at least four exchanges. Do not choose this just because the session had many messages.",
-      "sounding_board": "Used the agent to weigh options or think aloud and no execution was delegated.",
-      "other": "Mixed, trivial, or insufficient evidence."
-    }
-  },
   "lesson": {
     "type": "choice",
     "instructions": "What reusable instruction did the user actually teach or reinforce? Quote the complete human correction or preference in natural language, not the assistant admitting a mistake. Choose none for one-off decisions, unclear preferences, or assistant-only behavior.",
