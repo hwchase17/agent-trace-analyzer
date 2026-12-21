@@ -41,24 +41,12 @@ def dates(session):
     return {stamp.date() for item in session['meta'] if (stamp := timestamp(item.get('timestamp')))}
 
 
-def transcript_id(source, path):
-    if source == 'codex':
-        match = re.fullmatch(r'rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-(.+)', path.stem)
-        return match[1] if match else None
-    return path.stem
-
-
-def scan(sources, start, end, active_source, current_session, excluded, excluded_projects):
+def scan(sources, start, end, active_source, excluded, excluded_projects):
     sessions, skipped, seen = [], collections.Counter(), set()
     active_days = set()
     for source, spec in sources.items():
-        files = trace.find_sessions(spec, [spec['root']], None, [], False)
-        if source == active_source and files:
-            matches = [path for path in files if current_session and transcript_id(source, path) == current_session]
-            if len(matches) != 1:
-                sys.exit('Cannot identify the running transcript. Pass its full ID with --current-session, '
-                         'or use --source to review only the other agent. Nothing uploaded.')
-            files.remove(matches[0])
+        # The newest transcript for the host agent is the running session; leave it out.
+        files = trace.find_sessions(spec, [spec['root']], None, [], source == active_source)
         files = [path for path in files if not any(prefix in path.stem for prefix in excluded)]
         for path in sorted(files):
             try:
@@ -69,7 +57,7 @@ def scan(sources, start, end, active_source, current_session, excluded, excluded
             if session.get('skip') or not session['state']:
                 skipped[session.get('skip', 'empty transcripts')] += 1
                 continue
-            if session['project'] in excluded_projects or (source == active_source and session['id'] == current_session):
+            if session['project'] in excluded_projects:
                 continue
             key = source, session['id']
             if any(prefix in session['id'] for prefix in excluded) or key in seen:
@@ -154,8 +142,7 @@ def main(argv=None):
     parser.add_argument('--start', type=dt.date.fromisoformat, help='inclusive UTC date (YYYY-MM-DD)')
     parser.add_argument('--end', type=dt.date.fromisoformat, help='inclusive UTC date (YYYY-MM-DD)')
     parser.add_argument('--source', choices=['both', *trace.SOURCES], default='both')
-    parser.add_argument('--active-source', choices=trace.SOURCES, help='agent running Wrapped')
-    parser.add_argument('--current-session', help='full transcript session ID of the running agent')
+    parser.add_argument('--active-source', choices=trace.SOURCES, help='agent running Wrapped; its newest transcript (the running session) is left out')
     parser.add_argument('--exclude-project', action='append', default=[], help='exact project name to omit')
     parser.add_argument('--exclude', action='append', default=[], help='session ID or distinctive fragment to omit')
     parser.add_argument('--limit', type=int, help='maximum number of Raven requests (default: all eligible sessions)')
@@ -167,8 +154,6 @@ def main(argv=None):
         parser.error('--limit must be a positive integer')
     if not 1 <= args.year <= 9999:
         parser.error('--year must be between 1 and 9999')
-    if args.current_session and not args.active_source:
-        parser.error('--current-session requires --active-source')
     start = args.start or dt.date(args.year, 1, 1)
     end = args.end or dt.date(args.year, 12, 31)
     if start > end:
@@ -179,7 +164,7 @@ def main(argv=None):
     sources = {name: spec for name, spec in trace.SOURCES.items() if args.source in ('both', name)}
     questions = json.loads((SKILL / 'questions' / 'wrapped.json').read_text(encoding='utf-8'))
     trace.validate_questions(questions)
-    sessions, days, skipped = scan(sources, start, end, args.active_source, args.current_session, args.exclude, args.exclude_project)
+    sessions, days, skipped = scan(sources, start, end, args.active_source, args.exclude, args.exclude_project)
     sample = prepare(sources, sessions, questions, start, end, args.limit, skipped)
     print(f'{start} to {end} UTC · {len(sessions)} eligible sessions · {len(days)} active days')
     if skipped:

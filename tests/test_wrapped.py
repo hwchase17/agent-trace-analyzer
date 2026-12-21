@@ -28,7 +28,7 @@ class WrappedTest(unittest.TestCase):
         self.write('claude-code', 'private-1', '2026-02-02')
         self.write('codex', 'private-2', '2026-02-03')
         self.write('claude-code', 'active', '2026-02-04')
-        newest = self.sources['claude-code']['root'] / 'private-project/private-1.jsonl'
+        newest = self.sources['claude-code']['root'] / 'private-project/active.jsonl'
         os.utime(newest, (2_000_000_000, 2_000_000_000))
         self.write('codex', 'old', '2025-12-31')
 
@@ -47,11 +47,10 @@ class WrappedTest(unittest.TestCase):
         path.write_text('\n'.join(map(json.dumps, rows)))
         return path
 
-    def invoke(self, *args, current='active'):
+    def invoke(self, *args):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            session_flag = ['--current-session', current] if current is not None else []
-            wrapped.main(['--year', '2026', '--active-source', 'claude-code', *session_flag, *args])
+            wrapped.main(['--year', '2026', '--active-source', 'claude-code', *args])
         return output.getvalue()
 
     def test_preview_is_local_and_shows_scope(self):
@@ -93,25 +92,10 @@ class WrappedTest(unittest.TestCase):
         self.assertEqual(3, send.call_count)
         self.assertGreater(max(len(call.args[0].data) for call in send.call_args_list), 2_000_000)
 
-    def test_unidentified_running_session_blocks_upload(self):
-        with patch.object(wrapped.trace, 'call_raven') as raven:
-            for current in [None, 'act', 'unknown']:
-                with self.subTest(current=current), self.assertRaisesRegex(SystemExit, 'Nothing uploaded'):
-                    self.invoke(current=current)
-            raven.assert_not_called()
-            self.assertIn('private-2', self.invoke('--source', 'codex', '--preview', current=None))
-
-    def test_codex_requires_full_unique_rollout_id(self):
-        with patch.object(wrapped.trace, 'call_raven') as raven:
-            output = self.invoke('--active-source', 'codex', '--preview', current='private-2')
-            self.assertNotIn("'private-2'", output)
-            self.assertIn('private-1', output)
-            with self.assertRaisesRegex(SystemExit, 'Nothing uploaded'):
-                self.invoke('--active-source', 'codex', current='2')
-            self.write('codex', 'private-2', '2026-02-04')
-            with self.assertRaisesRegex(SystemExit, 'Nothing uploaded'):
-                self.invoke('--active-source', 'codex', current='private-2')
-            raven.assert_not_called()
+    def test_active_source_leaves_out_newest_transcript(self):
+        output = self.invoke('--preview')
+        self.assertNotIn("'active'", output)
+        self.assertIn('private-2', self.invoke('--source', 'codex', '--preview'))
 
     def test_project_exclusion(self):
         with self.assertRaisesRegex(SystemExit, 'No eligible sessions'):
