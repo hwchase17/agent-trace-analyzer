@@ -1,5 +1,7 @@
 """Render a private evidence report and a separate aggregate-only share card."""
+from base64 import b64encode
 from collections import Counter
+from hashlib import sha256
 from html import escape
 import os
 import re
@@ -92,7 +94,7 @@ def excerpts(entries):
 
 
 def card(title, content):
-    return f'<section><h2>{title}</h2>{content}</section>'
+    return f'<section data-slide><h2>{title}</h2>{content}</section>'
 
 
 def stats(sessions, days):
@@ -130,12 +132,57 @@ def bars(ranked, total):
         for key, entries in ranked) + '</ul>'
 
 
+SLIDE_SCRIPT = """(() => {
+  const slides = Array.from(document.querySelectorAll('[data-slide]'));
+  const nav = document.querySelector('.slide-nav');
+  const previous = nav.querySelector('[data-prev]');
+  const next = nav.querySelector('[data-next]');
+  const count = nav.querySelector('[role="status"]');
+  let index = 0;
+  function show(number) {
+    if (number < 0 || number >= slides.length) return;
+    index = number;
+    slides.forEach((slide, i) => { slide.hidden = i !== index; });
+    previous.setAttribute('aria-disabled', String(index === 0));
+    next.setAttribute('aria-disabled', String(index === slides.length - 1));
+    const title = slides[index].querySelector('h1, h2').textContent;
+    count.textContent = `Slide ${index + 1} of ${slides.length}`;
+    const name = document.createElement('span');
+    name.className = 'visually-hidden';
+    name.textContent = `: ${title}`;
+    count.append(name);
+  }
+  previous.addEventListener('click', () => show(index - 1));
+  next.addEventListener('click', () => show(index + 1));
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    if (window.getSelection()?.type === 'Range') return;
+    if (slides[index].contains(document.activeElement)) next.focus();
+    event.preventDefault();
+    show(index + (event.key === 'ArrowLeft' ? -1 : 1));
+    window.scrollTo(0, 0);
+  });
+  show(0);
+  nav.hidden = false;
+})();"""
+SLIDE_CSP = b64encode(sha256(SLIDE_SCRIPT.encode()).digest()).decode()
+SLIDE_NAV = """<nav class="slide-nav" aria-label="Slideshow" hidden>
+<p role="status" aria-atomic="true"></p>
+<div><button type="button" data-prev>Previous</button><button type="button" data-next>Next</button></div>
+</nav>"""
+
+
 def page(period, coverage, headline_stats, body, share=False):
     palette = ('--surface:#111521;--panel:#1b2030;--border:#282e42;--ink:#f5f8fb;'
                '--muted:#e2e8f0;--tint:#0c336a;--tint-border:#0c336a;--accent:#5fbef8;')
+    script_policy = '' if share else f"; script-src 'sha256-{SLIDE_CSP}'"
+    nav = '' if share else SLIDE_NAV
+    script = '' if share else f'<script>{SLIDE_SCRIPT}</script>'
+    layout = 'share' if share else 'slideshow'
     return f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'{script_policy}">
 <title>Agent Wrapped</title><style>
 :root {{color-scheme:light;--surface:#fff;--panel:#f5f8fb;--border:#edf2f7;--ink:#0f172a;
 --muted:#334155;--tint:#e5f4ff;--tint-border:#5fbef8;--accent:#0d3d77;--radius-lg:8px}}
@@ -155,8 +202,7 @@ h2 {{font:600 1.25rem/1.5 Inter,system-ui,sans-serif;letter-spacing:-.01em}}
 h1,h2 {{text-wrap:balance}}
 p,li,blockquote {{max-width:65ch}}
 small,figcaption {{font-size:.75rem;line-height:1.25rem;color:var(--muted);overflow-wrap:anywhere}}
-.figures,.grid {{display:grid;gap:16px}}
-.grid {{grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))}}
+.figures {{display:grid;gap:16px}}
 figure {{display:grid;gap:4px;border-inline-start:2px solid var(--tint-border);padding-inline-start:12px}}
 blockquote, li {{overflow-wrap:anywhere}}
 ul {{padding-inline-start:24px}}
@@ -179,6 +225,23 @@ background:var(--tint);color:var(--accent);border:1px solid var(--tint-border);b
 .mix li {{border:1px solid var(--border);border-radius:9999px;background:var(--panel);padding:2px 8px;font-size:.8125rem}}
 .mix strong {{font-variant-numeric:tabular-nums}}
 .coverage {{font-size:.875rem;color:var(--muted)}}
+[hidden] {{display:none!important}}
+.slideshow {{max-width:64rem;grid-template-columns:minmax(0,1fr);gap:16px}}
+.slide-nav {{display:flex;justify-content:space-between;align-items:center;gap:12px;
+font-size:.875rem;color:var(--muted);font-variant-numeric:tabular-nums}}
+.slide-nav div {{display:flex;gap:8px}}
+.slide-nav button {{min-height:44px;padding:0 16px;border:1px solid var(--border);border-radius:var(--radius-lg);
+background:var(--panel);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}}
+.slide-nav button:not([aria-disabled="true"]):hover {{background:var(--tint);border-color:var(--tint-border)}}
+.slide-nav button[aria-disabled="true"] {{color:var(--muted);opacity:.6;cursor:default}}
+.slide-nav button:focus-visible {{outline:2px solid var(--accent);outline-offset:2px}}
+.visually-hidden {{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
+.slideshow [data-slide] {{min-height:min(26rem,65vh);padding:clamp(20px,5vw,48px);gap:20px}}
+.slideshow header {{align-content:center}}
+.slideshow header .stats {{margin-top:12px}}
+.slideshow section h2 {{font-size:clamp(1.65rem,5vw,3rem);line-height:1.15;letter-spacing:-.035em}}
+.slideshow section > ul:not([class]) {{display:grid;gap:12px}}
+.slideshow section > .archetype + figure {{margin-top:-8px}}
 .share {{max-width:42rem;padding:16px;grid-template-columns:minmax(0,1fr)}}
 .share header {{width:100%;aspect-ratio:1;align-content:space-between;gap:16px}}
 .share h1 {{font-size:clamp(2rem,6vw,3.5rem)}}
@@ -196,10 +259,10 @@ background:var(--tint);color:var(--accent);border:1px solid var(--tint-border);b
 .share header > div:first-child > p {{font-size:.625rem}}
 .share .archetype p, .share .bars, .share .fun-stat, .share .coverage {{font-size:.8125rem}}
 }}
-</style></head><body><main{' class="share"' if share else ''}>
-<header><div><p>Raven-1 · {period}</p><h1>Agent Wrapped</h1></div>
+</style></head><body><main class="{layout}">
+{nav}<header{'' if share else ' data-slide'}><div><p>Raven-1 · {period}</p><h1>Agent Wrapped</h1></div>
 <p class="coverage">{coverage}</p>{body if share else headline_stats}</header>
-{'' if share else body}</main></body></html>'''
+{'' if share else body}</main>{script}</body></html>'''
 
 
 def render(out, sessions, days, sample, results):
@@ -268,8 +331,8 @@ def render(out, sessions, days, sample, results):
 
     period = f'{min(days)} to {max(days)} UTC' if min(days) != max(days) else f'{min(days)} UTC'
     coverage = f'{len(sample):,} selected of {len(sessions):,} sessions in scope · {len(results):,} reviewed'
-    note = '<small>Findings describe the reviewed sessions. Cards without enough evidence are omitted.</small>'
-    body = '<div class="grid">' + (''.join(private) or '<p>No findings had enough transcript evidence.</p>') + '</div>' + note
+    note = '<small>Findings describe the reviewed sessions. Slides without enough evidence are omitted.</small>'
+    body = (''.join(private) or card('No Supported Findings', '<p>No findings had enough transcript evidence.</p>')) + note
     personality = '<p>No single collaboration style stood out.</p>'
     if delegation and len(delegation[0][1]) >= 2:
         key, entries = delegation[0]

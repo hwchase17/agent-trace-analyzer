@@ -168,6 +168,10 @@ class WrappedTest(unittest.TestCase):
         self.assertIn('Building features', share)
         self.assertIn('Busiest day:', share)
         self.assertIn('Where You Spent Time', private)
+        self.assertEqual(5, private.split('<script>', 1)[0].count(' data-slide>'))
+        self.assertIn('aria-label="Slideshow"', private)
+        self.assertNotIn('<script>', share)
+        self.assertNotIn(' data-slide>', share)
         for private_value in ('private-project', 'private quote', 'private-1', 'line 1'):
             self.assertNotIn(private_value, share)
 
