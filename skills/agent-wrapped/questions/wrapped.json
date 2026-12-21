@@ -1,7 +1,7 @@
 {
   "work": {
     "type": "choice",
-    "instructions": "What was the primary goal the human brought to this session? Classify by intent, not by the tools used or the number of steps. Quote the human request.",
+    "instructions": "What was the primary goal the human brought to this session? Classify by intent, not by the tools used or the number of steps. Quote a complete natural-language passage from the human request that makes the goal clear on its own.",
     "criteria": {
       "build": "Add a capability, integration, or other deliverable.",
       "debug": "Diagnose or fix an observed malfunction.",
@@ -14,7 +14,7 @@
   },
   "delegation": {
     "type": "choice",
-    "instructions": "How did the human collaborate in this session? Judge observable steering, not the length of the first prompt or your opinion of the result. Quote behavior supporting the choice.",
+    "instructions": "How did the human collaborate in this session? Judge observable steering, not the length of the first prompt or your opinion of the result. Quote complete natural-language passages that show the steering, handoff, plan, or deliberation. A generic acknowledgment, isolated task title, or tool output is not evidence of a collaboration style. Choose other if no excerpt demonstrates the style.",
     "criteria": {
       "handoff": "Gave an outcome and let the agent decide and execute most steps.",
       "pair": "Actively steered execution across multiple turns.",
@@ -25,7 +25,7 @@
   },
   "lesson": {
     "type": "choice",
-    "instructions": "What reusable instruction did the user actually teach or reinforce? Quote the human correction or preference, not the assistant admitting a mistake. Choose none for one-off decisions, unclear preferences, or assistant-only behavior.",
+    "instructions": "What reusable instruction did the user actually teach or reinforce? Quote the complete human correction or preference in natural language, not the assistant admitting a mistake. Choose none for one-off decisions, unclear preferences, or assistant-only behavior.",
     "criteria": {
       "verify": "Explicitly required checking the result or running tests before claiming success.",
       "scope": "Explicitly required keeping the change focused or avoiding unrelated edits.",
@@ -39,7 +39,7 @@
     "type": "noul",
     "instructions": "Did the agent land a verified result with little user steering?",
     "criteria": {
-      "true": "A requested result is shown and independently verified by a check, tool output, or user confirmation. Quote the request and a short readable verification, not raw JSON.",
+      "true": "A requested result is shown and independently verified by a check, tool output, or user confirmation. Quote the request and a readable natural-language account of the verification, not raw tool output.",
       "false": "Unverified claims, repeated steering, incomplete work, or trivial maintenance such as a routine version bump."
     }
   },
@@ -47,7 +47,7 @@
     "type": "noul",
     "instructions": "Did the agent recover from a substantial setback and verify that the recovery worked?",
     "criteria": {
-      "true": "There is a concrete nontrivial setback, a change of approach, and evidence of successful recovery. Quote the setback and a short readable verification separately, not raw JSON.",
+      "true": "There is a concrete nontrivial setback, a change of approach, and evidence of successful recovery. Quote the setback and a readable natural-language account of the verification separately, not raw tool output.",
       "false": "Routine retries, loading a missing API key or environment variable, no verified recovery, or no real setback."
     }
   },

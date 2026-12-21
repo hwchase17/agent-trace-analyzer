@@ -32,7 +32,7 @@ class WrappedTest(unittest.TestCase):
         os.utime(newest, (2_000_000_000, 2_000_000_000))
         self.write('codex', 'old', '2025-12-31')
 
-    def write(self, source, name, day, text='test <script> & private quote **0.1.1**'):
+    def write(self, source, name, day, text='Please use this test <script> & private quote to verify version **0.1.1**.'):
         folder = self.sources[source]['root'] / 'private-project'
         folder.mkdir(exist_ok=True)
         stamp = f'{day}T12:00:00Z'
@@ -77,6 +77,9 @@ class WrappedTest(unittest.TestCase):
                     output = self.invoke('--no-open', '--out-dir', str(self.root / label), *flags)
                     self.assertIn(f'Raven reviewed {expected}/{expected} selected sessions', output)
                     self.assertEqual(expected, raven.call_count)
+                    share = (self.root / label / 'wrapped-share.html').read_text()
+                    self.assertIn(f'{expected} selected of 52 sessions in scope · {expected} reviewed', share)
+                    self.assertIn('100%</strong> No clear style', share)
                     raven.reset_mock()
 
     def test_unidentified_running_session_blocks_upload(self):
@@ -146,9 +149,14 @@ class WrappedTest(unittest.TestCase):
         self.assertIn('What You Kept Teaching Your Agent', private)
         self.assertIn('Building features', private)
         self.assertIn('<strong>0.1.1</strong>', private)
-        self.assertIn('<details><summary>Source</summary>', private)
+        self.assertIn('<details><summary>Show source</summary>', private)
         self.assertIn('The Pair Programmer', share)
-        self.assertIn('<dt>Sessions</dt><dd>2</dd>', share)
+        self.assertIn('2 selected of 2 sessions in scope · 2 reviewed', share)
+        self.assertIn('2026-02-02 to 2026-02-03 UTC', share)
+        self.assertIn('100%</strong> The Pair Programmer', share)
+        self.assertIn('Building features', share)
+        self.assertIn('Busiest day:', share)
+        self.assertIn('Where You Spent Time', private)
         for private_value in ('private-project', 'private quote', 'private-1', 'line 1'):
             self.assertNotIn(private_value, share)
 
@@ -157,7 +165,10 @@ class WrappedTest(unittest.TestCase):
             {'line': 1, 'quote': '{"result": true}'},
             {'line': 2, 'quote': '[{"result": true}]'},
             {'line': 3, 'quote': '```json\n{}\n```'},
-            {'line': 4, 'quote': 'The regression test passed.'},
+            {'line': 4, 'quote': 'The regression test passed and the shortcut works.'},
+            {'line': 5, 'quote': 'way.“=”All 144'},
+            {'line': 6, 'quote': 'Yes, please proceed.'},
+            {'line': 7, 'block': 'tool_result', 'quote': 'The regression test passed and the shortcut works.'},
         ]}]}
         self.assertEqual([4], [item['line'] for item in evidence(answer)])
 

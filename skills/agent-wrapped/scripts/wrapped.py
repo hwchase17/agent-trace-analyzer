@@ -210,7 +210,7 @@ def main(argv=None):
         out.mkdir(mode=0o700)
     else:
         out = Path(tempfile.mkdtemp(prefix='agent-wrapped-'))
-    render(out, start, end, sessions, days, sample, results)
+    render(out, sessions, days, sample, results)
     print(f'Raven reviewed {len(results)}/{len(sample)} selected sessions. Reports: {out.resolve()}')
     if not args.no_open:
         report = (out / 'wrapped.html').resolve()

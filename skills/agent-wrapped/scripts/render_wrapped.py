@@ -28,6 +28,8 @@ MOMENTS = {
 }
 
 
+TOOL_BLOCKS = {'tool_use', 'tool_result', 'custom_tool_call', 'custom_tool_call_output'}
+WORDS = re.compile(r'[^\W\d_]+', re.UNICODE)
 INLINE = re.compile(r'`([^`\n]+)`|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*')
 
 
@@ -47,11 +49,20 @@ def evidence(answer):
         for where in item.get('where') or []:
             quote = where.get('quote')
             line = where.get('line')
-            if isinstance(quote, str) and quote.strip() and isinstance(line, int) and line not in seen:
-                if re.match(r'\s*(?:```|\{\s*["}]|\[\s*[{"\]0-9-])', quote):
-                    continue
-                seen.add(line)
-                yield where
+            if not isinstance(quote, str) or not isinstance(line, int) or line in seen:
+                continue
+            text = ' '.join(quote.split())
+            words = WORDS.findall(text)
+            if (len(text) < 24 or len(words) < 5 or '\ufffd' in text
+                    or where.get('block') in TOOL_BLOCKS
+                    or re.match(r'(?i)(?:```|\{\s*["}]|\[\s*[{"\]0-9-]|\[skill instructions injected\])', text)):
+                continue
+            seen.add(line)
+            yield where
+
+
+def representative(entries):
+    return max(entries, key=lambda entry: min(len(WORDS.findall(entry[1]['quote'])), 35))
 
 
 def categories(results, question, labels):
@@ -62,11 +73,9 @@ def categories(results, question, labels):
         if isinstance(selected, str) and selected in labels:
             quotes = list(evidence(answer))
             if question == 'lesson':
-                quotes = [where for where in quotes if where.get('role') == 'user'
-                          and where.get('block') != 'tool_result'
-                          and not where['quote'].startswith('[skill instructions injected')]
+                quotes = [where for where in quotes if where.get('role') == 'user']
             if quotes:
-                ranked.setdefault(selected, []).append((session, quotes[0]))
+                ranked.setdefault(selected, []).append(representative((session, quote) for quote in quotes))
     return sorted(ranked.items(), key=lambda item: (-len(item[1]), item[0]))
 
 
@@ -74,13 +83,11 @@ def excerpts(entries):
     markup = []
     for session, where in entries:
         quote = ' '.join(where['quote'].split())
-        quote = quote[:400] + ('…' if len(quote) > 400 else '')
-        label = f'{SOURCES[session["source"]]} · {session["project"]} · {session["id"]} · line {where["line"]}'
-        stamp = where.get('timestamp')
-        if isinstance(stamp, str):
-            label += f' · {stamp}'
+        if len(quote) > 400:
+            quote = (quote[:401].rsplit(' ', 1)[0] or quote[:400])[:400] + '…'
+        label = f'{SOURCES[session["source"]]} · {session["id"]} · line {where["line"]}'
         markup.append(f'<figure><blockquote>{inline_markdown(quote)}</blockquote>'
-                      f'<figcaption><details><summary>Source</summary>{escape(label)}<br>{escape(str(session["path"]))}</details></figcaption></figure>')
+                      f'<figcaption><details><summary>Show source</summary>{escape(label)}<br>{escape(str(session["path"]))}</details></figcaption></figure>')
     return ''.join(markup)
 
 
@@ -90,16 +97,30 @@ def card(title, content):
 
 def stats(sessions, days):
     split = Counter(session['source'] for session in sessions)
-    values = [('Sessions', len(sessions)), ('Active days', len(days))]
-    values.extend((label, split[source]) for source, label in SOURCES.items())
+    values = [('Active days', len(days))]
+    values.extend((f'{label} sessions in scope', split[source]) for source, label in SOURCES.items())
     return '<dl class="stats">' + ''.join(
         f'<div><dt>{label}</dt><dd>{value:,}</dd></div>' for label, value in values) + '</dl>'
 
 
-def archetype(key, detail):
+def archetype(key, detail=None):
     name, icon, description = ARCHETYPES[key]
+    caption = f'<small>{detail}</small>' if detail else ''
     return (f'<div class="archetype"><span class="mark" aria-hidden="true">{icon}</span>'
-            f'<div><strong>{name}</strong><p>{description}</p><small>{detail}</small></div></div>')
+            f'<div><strong>{name}</strong><p>{description}</p>{caption}</div></div>')
+
+
+def percent(count, total):
+    return '&lt;1%' if 0 < count * 100 < total else f'{count / total:.0%}'
+
+
+def mix(ranked, total):
+    rows = [(STYLES[key], len(entries)) for key, entries in ranked]
+    remaining = total - sum(count for _, count in rows)
+    if remaining:
+        rows.append(('No clear style', remaining))
+    return '<ul class="mix">' + ''.join(
+        f'<li><strong>{percent(count, total)}</strong> {label}</li>' for label, count in rows) + '</ul>'
 
 
 def bars(ranked, total):
@@ -137,7 +158,7 @@ small,figcaption {{font-size:.75rem;line-height:1.25rem;color:var(--muted);overf
 .figures,.grid {{display:grid;gap:16px}}
 .grid {{grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))}}
 figure {{display:grid;gap:4px;border-inline-start:2px solid var(--tint-border);padding-inline-start:12px}}
-blockquote {{overflow-wrap:anywhere}}
+blockquote, li {{overflow-wrap:anywhere}}
 ul {{padding-inline-start:24px}}
 summary {{cursor:pointer;width:max-content;font-weight:600;color:var(--accent)}}
 summary:focus-visible {{outline:2px solid var(--accent);outline-offset:2px}}
@@ -146,7 +167,7 @@ summary:focus-visible {{outline:2px solid var(--accent);outline-offset:2px}}
 .archetype p {{color:var(--muted)}}
 .mark {{display:grid;place-items:center;flex:none;width:40px;height:40px;font-size:1.5rem;
 background:var(--tint);color:var(--accent);border:1px solid var(--tint-border);border-radius:var(--radius-lg)}}
-.stats {{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;font-variant-numeric:tabular-nums}}
+.stats {{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;font-variant-numeric:tabular-nums}}
 .stats div {{display:flex;flex-direction:column-reverse;justify-content:flex-end}}
 .stats dd {{font-size:clamp(1.5rem,5vw,2.5rem);line-height:1.2;font-weight:650}}
 .stats dt {{font-size:.875rem;color:var(--muted)}}
@@ -154,47 +175,45 @@ background:var(--tint);color:var(--accent);border:1px solid var(--tint-border);b
 .bars li {{display:grid;grid-template-columns:1fr auto;gap:4px 8px}}
 .track {{grid-column:1/-1;height:4px;background:var(--border);border-radius:8px;overflow:hidden}}
 .track i {{display:block;height:100%;background:var(--accent)}}
+.mix {{display:flex;flex-wrap:wrap;gap:4px 8px;list-style:none;padding:0}}
+.mix li {{border:1px solid var(--border);border-radius:9999px;background:var(--panel);padding:2px 8px;font-size:.8125rem}}
+.mix strong {{font-variant-numeric:tabular-nums}}
+.coverage {{font-size:.875rem;color:var(--muted)}}
 .share {{max-width:42rem;padding:16px;grid-template-columns:minmax(0,1fr)}}
 .share header {{width:100%;aspect-ratio:1;align-content:space-between;gap:16px}}
-.share .archetype {{flex-direction:column}}
-.share .archetype strong {{font-size:clamp(1.5rem,5vw,2.5rem);letter-spacing:-.03em}}
-.share .mark {{width:48px;height:48px;font-size:2rem}}
+.share h1 {{font-size:clamp(2rem,6vw,3.5rem)}}
+.share .archetype strong {{font-size:clamp(1.25rem,4vw,2rem);letter-spacing:-.03em}}
+.share .archetype .mark {{background:var(--panel);border-color:var(--border)}}
+.share h2 {{font-size:1rem}}
+.share .bars {{gap:6px}}
+.share .bars li {{max-width:none}}
+.share .track {{background:var(--panel)}}
+.recap {{display:grid;gap:8px}}
+.share .fun-stat {{border-block-start:1px solid var(--accent);padding-top:8px}}
 @media (max-width:30rem) {{
 .stats {{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.share header {{gap:8px;padding:12px}}
+.share header {{gap:12px;padding:16px}}
 .share header > div:first-child > p {{font-size:.625rem}}
-.share h1 {{font-size:1.75rem}}
-.share .archetype {{flex-direction:row;gap:8px}}
-.share .archetype strong {{font-size:1.125rem}}
-.share .archetype p {{font-size:.8125rem;line-height:1.3}}
-.share .mark {{width:28px;height:28px;font-size:1.25rem}}
-.share .stats {{gap:4px 12px}}
-.share .stats dd {{font-size:1.25rem}}
-.share .stats dt {{font-size:.75rem}}
-}}
-@media (max-width:21rem) {{
-.share header {{gap:6px;padding:10px}}
-.share small {{line-height:1rem}}
-.share .stats dt {{line-height:1.25}}
+.share .archetype p, .share .bars, .share .fun-stat, .share .coverage {{font-size:.8125rem}}
 }}
 </style></head><body><main{' class="share"' if share else ''}>
 <header><div><p>Raven-1 · {period}</p><h1>Agent Wrapped</h1></div>
-{body if share else ''}{headline_stats}<small>{coverage}</small></header>
+<p class="coverage">{coverage}</p>{body if share else headline_stats}</header>
 {'' if share else body}</main></body></html>'''
 
 
-def render(out, start, end, sessions, days, sample, results):
+def render(out, sessions, days, sample, results):
     private = []
     delegation = categories(results, 'delegation', STYLES)
     work = categories(results, 'work', WORK)[:3]
     if work:
         private.append(card('What You Worked On', bars(work, len(results)) +
                             '<small>Sessions with evidence for each goal, out of those Raven reviewed.</small>' +
-                            '<div class="figures">' + excerpts([entries[0] for _, entries in work]) + '</div>'))
+                            '<div class="figures">' + excerpts([representative(entries) for _, entries in work]) + '</div>'))
     if delegation:
-        private.append(card('How You Delegate', ''.join(
-            archetype(key, f'{len(entries)} of {len(results)} reviewed sessions') + excerpts(entries[:1])
-            for key, entries in delegation[:3])))
+        private.append(card('How You Delegate', mix(delegation, len(results)) + ''.join(
+            archetype(key, f'{len(entries)} of {len(results)} reviewed sessions') + excerpts([representative(entries)])
+            for key, entries in delegation)))
 
     lessons = [(key, entries) for key, entries in categories(results, 'lesson', LESSONS) if len(entries) >= 2]
     if lessons:
@@ -236,17 +255,32 @@ def render(out, start, end, sessions, days, sample, results):
                           '<small>Describes the reviewed sessions, not a performance ranking.</small>')
         private.append(comparison)
 
-    period = f'{start} to {end} UTC'
-    coverage = f'Raven reviewed {len(results)} of {len(sample)} selected sessions'
+    projects = {}
+    for session, answers in results:
+        projects.setdefault(session['project'], []).append((session, answers))
+    project_rows = []
+    for project, rows in sorted(projects.items(), key=lambda entry: (-len(entry[1]), entry[0]))[:3]:
+        ranked = categories(rows, 'work', WORK)
+        detail = (f' · {WORK[ranked[0][0]]} in {len(ranked[0][1])} of those sessions' if ranked else '')
+        project_rows.append(f'<li><strong>{escape(project)}</strong> · {len(rows):,} reviewed{detail}</li>')
+    if project_rows:
+        private.append(card('Where You Spent Time', '<ul>' + ''.join(project_rows) + '</ul>'))
+
+    period = f'{min(days)} to {max(days)} UTC' if min(days) != max(days) else f'{min(days)} UTC'
+    coverage = f'{len(sample):,} selected of {len(sessions):,} sessions in scope · {len(results):,} reviewed'
     note = '<small>Findings describe the reviewed sessions. Cards without enough evidence are omitted.</small>'
     body = '<div class="grid">' + (''.join(private) or '<p>No findings had enough transcript evidence.</p>') + '</div>' + note
-    share = '<p>Not enough evidence to name a top collaboration style.</p>'
-    if delegation:
+    personality = '<p>No single collaboration style stood out.</p>'
+    if delegation and len(delegation[0][1]) >= 2:
         key, entries = delegation[0]
-        if len(delegation) > 1 and len(entries) == len(delegation[1][1]):
-            share = '<p>No single collaboration style led the reviewed sessions.</p>'
-        elif len(entries) >= 2:
-            share = archetype(key, f'Most common style · {len(entries)} of {len(results)} reviewed sessions')
+        if len(delegation) == 1 or len(entries) > len(delegation[1][1]):
+            personality = archetype(key)
+    share = '<div class="recap"><h2>Your collaboration mix</h2>' + personality + mix(delegation, len(results)) + '</div>'
+    if work:
+        share += '<div class="recap"><h2>What brought you back</h2>' + bars(work, len(results)) + '<small>Out of all reviewed sessions</small></div>'
+    busiest = Counter(session['day'] for session in sessions).most_common(1)[0][1]
+    share += (f'<p class="fun-stat"><strong>Busiest day:</strong> {busiest:,} '
+              f'{"session" if busiest == 1 else "sessions"} started</p>')
     headline = stats(sessions, days)
     for name, contents in [
         ('wrapped.html', page(period, coverage, headline, body)),
