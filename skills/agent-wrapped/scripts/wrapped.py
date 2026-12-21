@@ -4,7 +4,6 @@ import argparse
 import collections
 import concurrent.futures
 import datetime as dt
-import hashlib
 import json
 import os
 import re
@@ -116,16 +115,10 @@ def prepare(sources, sessions, questions, start, end, limit, skipped):
         if len(payload) > MAX_SESSION_BYTES:
             skipped['over the Wrapped per-session size limit'] += 1
             continue
-        sample.append(dict(item, state=state, meta=session['meta'], size=len(payload),
-                           digest=hashlib.sha256(payload).hexdigest()))
+        sample.append(dict(item, state=state, meta=session['meta'], size=len(payload)))
         if len(sample) == limit:
             break
     return sample
-
-
-def approval_token(sample):
-    encoded = json.dumps([(s['source'], s['id'], str(s['path']), s['digest']) for s in sample])
-    return hashlib.sha256(encoded.encode()).hexdigest()
 
 
 def review(item, questions, key):
@@ -140,7 +133,11 @@ def review(item, questions, key):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog='A normal run sends sampled transcripts to OpenRouter and LangChain raven-1 (US). '
+               'Use --preview to inspect the sample without uploading.',
+    )
     parser.add_argument('--year', type=int, default=dt.datetime.now(UTC).year)
     parser.add_argument('--start', type=dt.date.fromisoformat, help='inclusive UTC date (YYYY-MM-DD)')
     parser.add_argument('--end', type=dt.date.fromisoformat, help='inclusive UTC date (YYYY-MM-DD)')
@@ -149,9 +146,7 @@ def main(argv=None):
     parser.add_argument('--exclude', action='append', default=[], help='session ID or distinctive fragment to omit')
     parser.add_argument('--limit', type=int, default=24, help='at most this many Raven requests (1–50)')
     parser.add_argument('--out-dir', type=Path, help='new private output directory (default: a temporary directory)')
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument('--preview', action='store_true', help='show exact outgoing scope without sending anything')
-    mode.add_argument('--approve', metavar='TOKEN', help='approve the upload shown by --preview')
+    parser.add_argument('--preview', action='store_true', help='show outgoing scope without uploading')
     args = parser.parse_args(argv)
     if not 1 <= args.limit <= 50 or not 1 <= args.year <= 9999:
         parser.error('use a limit from 1 to 50 and a year from 1 to 9999')
@@ -172,21 +167,15 @@ def main(argv=None):
         print('Skipped during discovery/sampling: ' + ', '.join(f'{n} {reason}' for reason, n in skipped.items()))
     if not sample:
         sys.exit('No eligible sessions to send to Raven. Check the date range and transcript access.')
-    print(f'Upload to OpenRouter and LangChain raven-1 (US): {len(sample)} sessions, '
+    action = 'Would send' if args.preview else 'Sending'
+    print(f'{action} to OpenRouter and LangChain raven-1 (US): {len(sample)} sessions, '
           f'{sum(s["size"] for s in sample):,} bytes across {len(sample)} requests.')
     for item in sample:
         print(f'  {item["day"]} · {item["source"]} · {item["project"]!r} · {item["id"]!r}')
     print('Prompts, code/file contents, and tool output may be included. Common secrets are '
-          'redacted, but other sensitive content can remain. Reasoning blocks are excluded.')
-    token = approval_token(sample)
+          'redacted, but other sensitive content can remain. Reasoning blocks are excluded.', flush=True)
     if args.preview:
-        print(f'Approval token: {token}')
         return
-    if args.approve != token:
-        if args.approve is not None:
-            sys.exit('The upload differs from the approved preview. Run --preview and approve the new scope.')
-        if not sys.stdin.isatty() or input('Send these transcripts? [y/N] ').strip().lower() != 'y':
-            sys.exit('Nothing uploaded. Use --preview first for non-interactive runs.')
     key = os.environ.get('OPENROUTER_API_KEY')
     if not key:
         sys.exit('Raven is required. Set OPENROUTER_API_KEY in your terminal, never in agent chat.')

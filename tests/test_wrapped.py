@@ -4,7 +4,6 @@ import io
 import json
 import os
 from pathlib import Path
-import re
 import sys
 import tempfile
 import unittest
@@ -52,38 +51,28 @@ class WrappedTest(unittest.TestCase):
             wrapped.main(['--year', '2026', '--active-source', 'claude-code', *args])
         return output.getvalue()
 
-    def preview(self):
-        output = self.invoke('--preview')
-        return output, re.search(r'Approval token: (\w+)', output)[1]
-
-    def test_preview_and_payload_bound_approval(self):
+    def test_preview_is_local_and_shows_scope(self):
         with patch.object(wrapped.trace, 'call_raven') as raven:
-            output, token = self.preview()
+            output = self.invoke('--preview')
             self.assertIn('2 eligible sessions', output)
+            self.assertIn('Would send to OpenRouter', output)
             self.assertIn('private-1', output)
             self.assertIn('private-2', output)
             self.assertNotIn("'active'", output)
             self.assertNotIn("'old'", output)
-            with self.assertRaisesRegex(SystemExit, 'Nothing uploaded'):
-                with patch.object(wrapped.sys.stdin, 'isatty', return_value=False):
-                    self.invoke()
-            self.write('codex', 'private-2', '2026-02-03', 'changed')
-            with self.assertRaisesRegex(SystemExit, 'differs from the approved preview'):
-                self.invoke('--approve', token)
             raven.assert_not_called()
 
     def test_raven_required_and_share_contains_only_aggregates(self):
         out = self.root / 'reports'
-        _, token = self.preview()
         with patch.dict(os.environ, {'OPENROUTER_API_KEY': ''}), patch.object(wrapped.trace, 'call_raven') as raven:
             with self.assertRaisesRegex(SystemExit, 'Raven is required'):
-                self.invoke('--approve', token, '--out-dir', str(out))
+                self.invoke('--out-dir', str(out))
             raven.assert_not_called()
         with patch.dict(os.environ, {'OPENROUTER_API_KEY': 'test-key'}), patch.object(
             wrapped.trace, 'call_raven', side_effect=RuntimeError('mock failure'),
         ):
             with self.assertRaisesRegex(SystemExit, 'no usable reviews'):
-                self.invoke('--approve', token, '--out-dir', str(out))
+                self.invoke('--out-dir', str(out))
         self.assertFalse(out.exists())
 
         def raven(state, questions, key):
@@ -96,7 +85,8 @@ class WrappedTest(unittest.TestCase):
             ]}}}
 
         with patch.dict(os.environ, {'OPENROUTER_API_KEY': 'test-key'}), patch.object(wrapped.trace, 'call_raven', raven):
-            self.assertIn('reviewed 2/2', self.invoke('--approve', token, '--out-dir', str(out)))
+            with patch('builtins.input', side_effect=AssertionError('unexpected prompt')):
+                self.assertIn('reviewed 2/2', self.invoke('--out-dir', str(out)))
         private = (out / 'wrapped.html').read_text()
         share = (out / 'wrapped-share.html').read_text()
         self.assertIn('&lt;script&gt; &amp; private quote', private)

@@ -65,30 +65,34 @@ Ask Claude Code or Codex: *“Make my 2026 Agent Wrapped from both Claude Code a
 The same plugin includes the `agent-wrapped` skill. For a manual install, copy
 `skills/agent-wrapped/` alongside `skills/agent-trace-analyzer/`.
 
-Wrapped previews a bounded sample across agents, months, and projects. Review the sample
-before sending anything to Raven via OpenRouter. Raven is required and asks preset questions
-about what you worked on, how you delegated, what you kept teaching the agent, and standout
-sessions. Wrapped writes a private HTML report with transcript evidence and a separate
-share card with aggregate categories only, no quotes, paths, or project names.
+A normal Wrapped run **uploads a bounded transcript sample** across agents, months, and
+projects to OpenRouter and LangChain's raven-1 service (US). There is no second confirmation.
+Raven asks preset questions about what you worked on, how you delegated, what you kept
+teaching the agent, and standout sessions. Wrapped writes a private HTML report with
+transcript evidence and a separate share card with aggregate categories only, no quotes,
+paths, or project names.
 
-For a terminal preview (set the host flag only when running inside that agent):
+To see what would be sent without uploading anything:
 
 ```bash
 python3 skills/agent-wrapped/scripts/wrapped.py --year 2026 --preview
 ```
 
-When ready, rerun with the same scope and replace `--preview` with `--approve TOKEN` from the
-preview. The report uses complete sessions within the selected UTC dates. Use `--start`,
-`--end`, `--source`, `--limit`, or `--exclude` to narrow the sample. No report is created if
-Raven can't review the sample. The privacy limits below apply to both skills.
+Omit `--preview` to generate the report. Wrapped uses complete sessions within the selected
+UTC dates. Use `--start`, `--end`, `--source`, `--limit`, or `--exclude` to narrow the sample.
+When running inside an agent, pass `--active-source` with the host agent to exclude its
+newest transcript and `--exclude ID` for the actual running session if known. No report is
+created if Raven can't review the sample.
 
 ## Privacy: read this
 
-- Running it **uploads your transcripts** (prompts, file contents, tool output) to OpenRouter and
-  LangChain's raven-1 service (US). The CLI prompts unless you use `--yes`. The skill can combine upload authorization with question selection.
+- Both skills **upload selected transcripts** (prompts, file contents, tool output) to OpenRouter
+  and LangChain's raven-1 service (US). The trace analyzer CLI prompts unless you use `--yes`.
+  Wrapped runs directly when requested; use `--preview` for a local-only dry run.
 - Common API key and token patterns, URL passwords and email addresses are redacted before upload. This is a safety net, not a
   guarantee: passwords in prose, customer data and proprietary code are not caught.
-- The running session is excluded with `--exclude-current` (the newest transcript for that source).
+- The trace analyzer uses `--exclude-current` to skip the newest transcript for that source.
+  Wrapped uses `--active-source` as described above.
 - Result files (`raven_results*.jsonl`, `report*.md`) contain quotes from your sessions. Keep them
   out of git and do not share them unchecked.
 
