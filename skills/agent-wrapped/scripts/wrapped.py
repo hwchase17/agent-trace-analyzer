@@ -239,7 +239,7 @@ def main(argv=None):
         return
     key = os.environ.get('OPENROUTER_API_KEY')
     if not key:
-        sys.exit('Raven is required. Set OPENROUTER_API_KEY in your terminal, never in agent chat.')
+        sys.exit('Raven is required. Create a key at https://openrouter.ai/keys, export OPENROUTER_API_KEY in your shell profile, restart the agent, and ask again. Never paste the key into chat.')
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         results = [(item, answers) for item, answers in zip(sample, pool.map(
