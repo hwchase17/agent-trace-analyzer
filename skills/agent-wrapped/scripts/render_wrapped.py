@@ -853,24 +853,6 @@ def render(out, sessions, days, sample, results, descriptors=None):
             private.append(slide('moment', info['color'], f'{info["icon"]} {info["kicker"]}', info['title'], info['lead'],
                                  setup_box(session) + story_html + f'<ol class="steps three">{steps}</ol>'))
 
-    projects = {}
-    for session, answers in results:
-        projects.setdefault(session['project'], []).append((session, answers))
-    ranked_projects = sorted(projects.items(), key=lambda entry: (-len(entry[1]), entry[0]))[:3]
-    if ranked_projects:
-        name, rows = ranked_projects[0]
-        share_pct = round(len(rows) / total * 100)
-        top_work = categories(rows, 'work', WORK)
-        detail = f' · {WORK[top_work[0][0]]} in {len(top_work[0][1])} of those sessions' if top_work else ''
-        others = ''.join(f'<li><span>{escape(project_name(n))}</span><b>{len(r):,}</b></li>' for n, r in ranked_projects[1:])
-        lead = ('Almost all of your reviewed sessions lived in one place.' if share_pct >= 80
-                else 'Here is where your reviewed sessions lived.')
-        private.append(slide('where', '#f472b6', 'Your home base', 'Where You Spent Time', lead,
-                             f'<div class="ring-wrap"><div class="ring" style="--p:{share_pct}"><b>{share_pct}<small>%</small></b></div>'
-                             f'<div><p class="ring-name">{escape(project_name(name))}</p>'
-                             f'<p class="count">{len(rows):,} sessions{escape(detail)}</p></div></div>'
-                             + (f'<ul class="others">{others}</ul>' if others else '')))
-
     period = f'{min(days)} to {max(days)} UTC' if min(days) != max(days) else f'{min(days)} UTC'
     coverage = f'{len(sample):,} selected of {len(sessions):,} sessions in scope · {len(results):,} reviewed'
     body = ''.join(private) or ('<section data-slide class="where" style="--a:#7c5cff"><div class="fit"><h2>No Supported Findings</h2>'
