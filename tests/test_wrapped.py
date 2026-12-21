@@ -52,8 +52,9 @@ class WrappedTest(unittest.TestCase):
         return output.getvalue()
 
     def test_preview_is_local_and_shows_scope(self):
-        with patch.object(wrapped.trace, 'call_raven') as raven:
+        with patch.object(wrapped.trace, 'call_raven') as raven, patch.object(wrapped.webbrowser, 'open') as browser:
             output = self.invoke('--preview')
+            browser.assert_not_called()
             self.assertIn('2 eligible sessions', output)
             self.assertIn('Would send to OpenRouter', output)
             self.assertIn('private-1', output)
@@ -86,7 +87,17 @@ class WrappedTest(unittest.TestCase):
 
         with patch.dict(os.environ, {'OPENROUTER_API_KEY': 'test-key'}), patch.object(wrapped.trace, 'call_raven', raven):
             with patch('builtins.input', side_effect=AssertionError('unexpected prompt')):
-                self.assertIn('reviewed 2/2', self.invoke('--out-dir', str(out)))
+                with patch.object(wrapped.webbrowser, 'open', return_value=True) as browser:
+                    self.assertIn('reviewed 2/2', self.invoke('--out-dir', str(out)))
+                    browser.assert_called_once_with((out / 'wrapped.html').resolve().as_uri())
+                    browser.reset_mock()
+                    self.invoke('--no-open', '--out-dir', str(self.root / 'no-browser'))
+                    browser.assert_not_called()
+                stderr = io.StringIO()
+                with patch.object(wrapped.webbrowser, 'open', return_value=False), contextlib.redirect_stderr(stderr):
+                    fallback = self.root / 'fallback reports'
+                    self.invoke('--out-dir', str(fallback))
+                self.assertIn(str(fallback / 'wrapped.html'), stderr.getvalue())
         private = (out / 'wrapped.html').read_text()
         share = (out / 'wrapped-share.html').read_text()
         self.assertIn('&lt;script&gt; &amp; private quote', private)

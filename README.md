@@ -78,7 +78,8 @@ To see what would be sent without uploading anything:
 python3 skills/agent-wrapped/scripts/wrapped.py --year 2026 --preview
 ```
 
-Omit `--preview` to generate the report. Wrapped uses complete sessions within the selected
+Omit `--preview` to generate the report and open the private HTML in your default browser.
+Use `--no-open` to save both files without launching a browser. Wrapped uses complete sessions within the selected
 UTC dates. Use `--start`, `--end`, `--source`, `--limit`, or `--exclude` to narrow the sample.
 When running inside an agent, pass `--active-source` with the host agent to exclude its
 newest transcript and `--exclude ID` for the actual running session if known. No report is

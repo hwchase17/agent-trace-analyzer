@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 import sys
 import tempfile
+import webbrowser
 
 from render_wrapped import render
 
@@ -147,6 +148,7 @@ def main(argv=None):
     parser.add_argument('--limit', type=int, default=24, help='at most this many Raven requests (1–50)')
     parser.add_argument('--out-dir', type=Path, help='new private output directory (default: a temporary directory)')
     parser.add_argument('--preview', action='store_true', help='show outgoing scope without uploading')
+    parser.add_argument('--no-open', action='store_true', help='save reports without opening the private report')
     args = parser.parse_args(argv)
     if not 1 <= args.limit <= 50 or not 1 <= args.year <= 9999:
         parser.error('use a limit from 1 to 50 and a year from 1 to 9999')
@@ -192,6 +194,15 @@ def main(argv=None):
         out = Path(tempfile.mkdtemp(prefix='agent-wrapped-'))
     render(out, start, end, sessions, days, sample, results)
     print(f'Raven reviewed {len(results)}/{len(sample)} sampled sessions. Reports: {out.resolve()}')
+    if not args.no_open:
+        report = (out / 'wrapped.html').resolve()
+        try:
+            opened = webbrowser.open(report.as_uri())
+        except (OSError, webbrowser.Error):
+            opened = False
+        if not opened:
+            print(f'Could not open the report automatically. Open it manually: {report}', file=sys.stderr)
+
 
 
 if __name__ == '__main__':
