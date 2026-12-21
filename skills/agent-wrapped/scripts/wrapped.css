@@ -146,3 +146,6 @@ background:#0c1022ee;border:1px solid var(--line);border-radius:99px;padding:8px
 .share .hero h1{font-size:clamp(2.4rem,9vw,4.2rem)}
 .share .track{background:#ffffff1f}.share .track i{background:#fff}
 .share .legend{color:#dbe4ff}.share .legend strong{color:#fff}
+
+button.gap{display:block;width:100%;font:inherit;font-size:.78rem;cursor:pointer}
+button.gap:hover{color:var(--ink);border-color:var(--accent);background:var(--tint)}

@@ -171,6 +171,35 @@ def trace_entry(item, number, stamp, cited):
             f'<div class="tb"><p class="th"><strong>{name}</strong>{clock}<span>#{number}</span>{badge}</p>{"".join(chunks)}</div></div>')
 
 
+TRACE_STORE = {}
+TRACE_STEP = 20
+
+
+def trace_store_id(session):
+    key = id(session)
+    if key not in TRACE_STORE:
+        TRACE_STORE[key] = (len(TRACE_STORE), session)
+    return TRACE_STORE[key][0]
+
+
+def trace_data():
+    blocks = []
+    for number, session in sorted(TRACE_STORE.values(), key=lambda item: item[0]):
+        entries = [trace_entry(item, i + 1, session['meta'][i].get('timestamp') or '', False)
+                   for i, item in enumerate(session['state'])]
+        data = json.dumps(entries, ensure_ascii=False).replace('<', '\\u003c').replace('&', '\\u0026')
+        blocks.append(f'<script type="application/json" id="trace-data-{number}">{data}</script>')
+    return ''.join(blocks)
+
+
+def gap_label(direction, hidden):
+    if not hidden:
+        return 'Start of session' if direction == 'up' else 'End of session'
+    arrow = '↑' if direction == 'up' else '↓'
+    word = 'earlier' if direction == 'up' else 'later'
+    return f'{arrow} Show {min(hidden, TRACE_STEP)} {word} entries ({hidden} not shown)'
+
+
 def trace_dialog(session, where):
     state = session['state']
     cited = where['message']
@@ -181,19 +210,22 @@ def trace_dialog(session, where):
     rows = []
     for i in range(start, stop):
         rows.append(trace_entry(state[i], i + 1, session['meta'][i].get('timestamp') or '', i == cited))
-    before = f'↑ {start} earlier entries not shown' if start else 'Start of session'
-    after = f'↓ {total - stop} later entries not shown' if stop < total else 'End of session'
+    number = trace_store_id(session)
+    before = (f'<button type="button" class="gap" data-more="up">{gap_label("up", start)}</button>' if start
+              else '<div class="gap" data-more="up">Start of session</div>')
+    after = (f'<button type="button" class="gap" data-more="down">{gap_label("down", total - stop)}</button>' if stop < total
+             else '<div class="gap" data-more="down">End of session</div>')
     left, width = start / total * 100, max((stop - start) / total * 100, 2)
     source = SOURCES[session['source']]
     return ('<button type="button" class="trace-button" data-view-trace aria-haspopup="dialog">View trace</button>'
-            '<dialog class="trace-dialog" aria-label="Trace context">'
+            f'<dialog class="trace-dialog" aria-label="Trace context" data-trace="{number}" data-start="{start}" data-stop="{stop}" data-total="{total}">'
             '<div class="trace-heading"><div><h2>Session trace</h2>'
-            f'<small>{source} · excerpt, entries {start + 1}–{stop} of {total}</small></div>'
+            f'<small data-range data-source="{source}">{source} · excerpt, entries {start + 1}–{stop} of {total}</small></div>'
             '<form method="dialog"><button type="submit" class="trace-button" autofocus>Close</button></form></div>'
-            f'<div class="minimap" aria-hidden="true"><i style="left:{left:.1f}%;width:{width:.1f}%"></i></div>'
+            f'<div class="minimap" aria-hidden="true"><i data-mini style="left:{left:.1f}%;width:{width:.1f}%"></i></div>'
             '<p class="mini-l"><span>Start</span><span>Where this excerpt sits in the full session</span><span>End</span></p>'
             f'<div class="trace-scroll" tabindex="0" role="region" aria-label="Trace entries">'
-            f'<div class="gap">{before}</div>{"".join(rows)}<div class="gap">{after}</div></div></dialog>')
+            f'{before}{"".join(rows)}{after}</div></dialog>')
 
 
 def quote_card(entry, label=None, role=True):
@@ -297,10 +329,54 @@ SLIDE_SCRIPT = """(() => {
   }
   previous.addEventListener('click', () => show(index - 1));
   next.addEventListener('click', () => show(index + 1));
+  const STEP = 20;
   for (const button of document.querySelectorAll('[data-view-trace]')) {
     const dialog = button.nextElementSibling;
     const entries = dialog.querySelector('.trace-scroll');
     const cited = entries.querySelector('[data-cited]');
+    const range = dialog.querySelector('[data-range]');
+    const mini = dialog.querySelector('[data-mini]');
+    const total = Number(dialog.dataset.total);
+    let entriesData = null;
+    const label = (dir, hidden) => hidden
+      ? `${dir === 'up' ? '↑' : '↓'} Show ${Math.min(hidden, STEP)} ${dir === 'up' ? 'earlier' : 'later'} entries (${hidden} not shown)`
+      : (dir === 'up' ? 'Start of session' : 'End of session');
+    const refresh = () => {
+      const start = Number(dialog.dataset.start), stop = Number(dialog.dataset.stop);
+      range.textContent = `${range.dataset.source} · excerpt, entries ${start + 1}–${stop} of ${total}`;
+      mini.style.left = `${start / total * 100}%`;
+      mini.style.width = `${Math.max((stop - start) / total * 100, 2)}%`;
+      for (const [dir, hidden] of [['up', start], ['down', total - stop]]) {
+        const gap = entries.querySelector(`[data-more="${dir}"]`);
+        gap.textContent = label(dir, hidden);
+        if (!hidden && gap.tagName === 'BUTTON') {
+          const done = document.createElement('div');
+          done.className = 'gap';
+          done.dataset.more = dir;
+          done.textContent = gap.textContent;
+          gap.replaceWith(done);
+        }
+      }
+    };
+    entries.addEventListener('click', event => {
+      const gap = event.target.closest('button[data-more]');
+      if (!gap) return;
+      entriesData = entriesData || JSON.parse(document.getElementById('trace-data-' + dialog.dataset.trace).textContent);
+      let start = Number(dialog.dataset.start), stop = Number(dialog.dataset.stop);
+      if (gap.dataset.more === 'up') {
+        const from = Math.max(0, start - STEP);
+        const before = entries.scrollHeight;
+        gap.insertAdjacentHTML('afterend', entriesData.slice(from, start).join(''));
+        dialog.dataset.start = from;
+        refresh();
+        entries.scrollTop += entries.scrollHeight - before;
+      } else {
+        const to = Math.min(total, stop + STEP);
+        gap.insertAdjacentHTML('beforebegin', entriesData.slice(stop, to).join(''));
+        dialog.dataset.stop = to;
+        refresh();
+      }
+    });
     button.addEventListener('click', () => {
       dialog.showModal();
       entries.scrollTop += cited.getBoundingClientRect().top - entries.getBoundingClientRect().top - 150;
@@ -332,7 +408,7 @@ CSS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'wrapped.css
 def page(period, coverage, headline_stats, body, share=False):
     script_policy = '' if share else f"; script-src 'sha256-{SLIDE_CSP}'"
     nav = '' if share else SLIDE_NAV
-    script = '' if share else f'<script>{SLIDE_SCRIPT}</script>'
+    script = '' if share else f'{trace_data()}<script>{SLIDE_SCRIPT}</script>'
     layout = 'share' if share else 'slideshow'
     if share:
         top = (f'<header class="hero"><div><p class="kicker">Raven-1 · {period}</p><h1>Agent <em>Wrapped</em></h1></div>'
