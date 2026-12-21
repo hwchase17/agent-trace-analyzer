@@ -853,21 +853,6 @@ def render(out, sessions, days, sample, results, descriptors=None):
             private.append(slide('moment', info['color'], f'{info["icon"]} {info["kicker"]}', info['title'], info['lead'],
                                  setup_box(session) + story_html + f'<ol class="steps three">{steps}</ol>'))
 
-    reviewed = {source: [(session, answers) for session, answers in results if session['source'] == source]
-                for source in SOURCES}
-    if balanced({source: len(rows) for source, rows in reviewed.items()}):
-        cards = ''
-        for source, rows in reviewed.items():
-            lines = ''
-            for question, labels, caption in [('work', WORK, 'Goes to it for'), ('delegation', STYLES, 'Your style')]:
-                ranked = categories(rows, question, labels)
-                if ranked:
-                    key, entries = ranked[0]
-                    lines += f'<p><small>{caption}</small><strong>{labels[key]}</strong><span>{len(entries)} of {len(rows)} sessions</span></p>'
-            cards += f'<article class="style" style="--c:#38bdf8"><h3>{SOURCES[source]}</h3>{lines or "<p>No supported pattern</p>"}</article>'
-        private.append(slide('compare', '#38bdf8', 'Side by side', 'What You Reach for Each Agent For',
-                             'Describes the reviewed sessions, not a performance ranking.', f'<div class="grid2">{cards}</div>'))
-
     projects = {}
     for session, answers in results:
         projects.setdefault(session['project'], []).append((session, answers))
