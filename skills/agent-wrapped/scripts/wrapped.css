@@ -240,3 +240,16 @@ background:linear-gradient(135deg,#2a1a6e,#0e3a6e 55%,#0b6f7a);border:1px solid 
 .quad p{grid-column:2;margin:0;color:var(--mut);font-size:.85rem}
 .quadgrid .ax{grid-column:1/-1;font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--mut)}
 .quadgrid .ax.top{order:-2;text-align:center}.quadgrid .ax.bottom{order:3;text-align:center}.quadgrid .ax.left,.quadgrid .ax.right{display:none}
+
+.mosaic-wrap{display:grid;gap:6px}
+.mosaic{display:flex;gap:6px;height:clamp(220px,50vh,420px)}
+.qcol{display:flex;flex-direction:column;gap:6px;min-width:0}
+.mosaic .quad{display:block;container-type:size;min-height:0;padding:0;border-top:0;background:color-mix(in srgb,var(--c) 18%,#0c1022);border:1px solid color-mix(in srgb,var(--c) 55%,transparent);border-radius:14px;overflow:hidden}
+.qin{display:flex;gap:10px;align-items:flex-start;padding:10px 12px}
+.mosaic .quad h3{font-size:.95rem;margin:0}.mosaic .quad b{display:block;font-size:clamp(1.4rem,5vh,2.6rem);line-height:1.05;color:var(--c);letter-spacing:-.04em}
+.mosaic .quad p{display:none;margin:2px 0 0;font-size:.8rem;color:var(--mut)}
+.mosaic .quad .mark{width:34px;height:34px;font-size:1.1rem;flex:none}
+@container (min-height:110px) and (min-width:240px){.mosaic .quad p{display:block}}
+@container (max-height:70px){.qin{padding:4px 10px}.mosaic .quad .mark{display:none}.mosaic .quad b{display:inline;font-size:1.1rem;margin-left:6px}.mosaic .quad h3{display:inline;font-size:.8rem}}
+.ax.y{text-align:center}.ax.x{display:flex;justify-content:space-between}
+.mosaic-wrap .ax{font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--mut)}

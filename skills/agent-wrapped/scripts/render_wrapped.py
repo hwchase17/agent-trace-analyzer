@@ -627,10 +627,19 @@ def render(out, sessions, days, sample, results, descriptors=None):
     if len(points) >= 6:
         n = len(points)
         counts = dict(delegation)
-        def tile(key):
-            return (f'<article class="quad" style="--c:{STYLE_COLORS[key]}"><span class="mark" aria-hidden="true">{ARCHETYPES[key][1]}</span>'
-                    f'<h3>{ARCHETYPES[key][0]}</h3><b>{percent(counts.get(key, 0), n)}</b>'
-                    f'<p>{ARCHETYPES[key][2]}</p></article>')
+        def tile(key, share):
+            return (f'<article class="quad" style="--c:{STYLE_COLORS[key]};flex:{max(share, 0.02):.4f} 1 0"><div class="qin">'
+                    f'<span class="mark" aria-hidden="true">{ARCHETYPES[key][1]}</span>'
+                    f'<div><h3>{ARCHETYPES[key][0]}</h3><b>{percent(counts.get(key, 0), n)}</b>'
+                    f'<p>{ARCHETYPES[key][2]}</p></div></div></article>')
+
+        def column(top, bottom):
+            a, b = counts.get(top, 0), counts.get(bottom, 0)
+            if a + b == 0:
+                return ''
+            return (f'<div class="qcol" style="flex:{a + b} 1 0">'
+                    + (tile(top, a / (a + b)) if a else '') + (tile(bottom, b / (a + b)) if b else '') + '</div>')
+
         plan_mean = sum(point['plan'] for point in points) / n
         steer_mean = sum(point['steer'] for point in points) / n
         top_key, top_count = delegation[0]
@@ -643,9 +652,10 @@ def render(out, sessions, days, sample, results, descriptors=None):
         note = (f'On average your opening requests are {PLAN_WORDS[min(3, round(plan_mean))]} and you are '
                 f'{STEER_WORDS[min(3, round(steer_mean))]} while the agent works. Raven scored both for each of {n} sessions.')
         private.append(slide('delegate', '#22d3ee', 'Your style', 'How You Delegate', lead,
-                             '<div class="quadgrid"><span class="ax top">Hands-on ↑</span><span class="ax bottom">↓ Hands-off</span>'
-                             '<span class="ax left">← Plans little</span><span class="ax right">Plans a lot →</span>'
-                             + tile('pair') + tile('foreman') + tile('delegator') + tile('architect') + f'</div><p class="count">{escape(note)}</p>'))
+                             '<div class="mosaic-wrap"><span class="ax y">Hands-on ↑ &nbsp; ↓ Hands-off</span>'
+                             '<div class="mosaic">' + column('pair', 'delegator') + column('foreman', 'architect') + '</div>'
+                             '<span class="ax x"><span>← Plans little</span><span>Plans a lot →</span></span></div>'
+                             + f'<p class="count">Box area is proportional to the share of sessions. {escape(note)}</p>'))
 
     tone = {}
     for session, answers in results:
