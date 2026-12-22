@@ -221,6 +221,8 @@ def main(argv=None):
     sources = {name: spec for name, spec in trace.SOURCES.items() if args.source in ('both', name)}
     questions = json.loads((SKILL / 'questions' / 'wrapped.json').read_text(encoding='utf-8'))
     trace.validate_questions(questions)
+    followup = json.loads((SKILL / 'questions' / 'wrapped-followup.json').read_text(encoding='utf-8'))
+    trace.validate_questions(followup)
     sessions, days, skipped = scan(sources, start, end, args.active_source, args.exclude, args.exclude_project)
     sample = prepare(sources, sessions, questions, start, end, args.limit, skipped)
     print(f'{start} to {end} UTC · {len(sessions)} eligible sessions · {len(days)} active days')
@@ -244,6 +246,11 @@ def main(argv=None):
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         results = [(item, answers) for item, answers in zip(sample, pool.map(
             lambda item: review(item, questions, key), sample)) if answers]
+        # Sessions where Raven saw frustration get a second look at why.
+        heated = [(item, answers) for item, answers in results
+                  if answers.get('tone', {}).get('choice') in ('frustrated', 'abusive')]
+        for (item, answers), extra in zip(heated, pool.map(lambda row: review(row[0], followup, key), heated)):
+            answers.update(extra or {})
     if not results:
         sys.exit('Raven returned no usable reviews. Check your OpenRouter key, model access, and network; no report written.')
     if args.out_dir:

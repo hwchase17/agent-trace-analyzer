@@ -22,6 +22,14 @@ QUADRANT = {(True, False): 'architect', (True, True): 'foreman', (False, False):
 PLAN_HIGH, STEER_HIGH = 1.0, 1.5
 PLAN_WORDS = ['vague', 'directed', 'specified', 'fully spec\'d']
 STEER_WORDS = ['hands-off', 'occasional', 'active', 'hands-on']
+CAUSES = {
+    'ignored_instruction': ('Ignored an instruction', '🙉'), 'false_done': ('Said done when it wasn\'t', '🎭'),
+    'repeated_mistake': ('Repeated a mistake', '🔁'), 'misread_intent': ('Misread what you wanted', '🧭'),
+    'off_scope': ('Did things you didn\'t ask for', '🚧'), 'slow_loop': ('Slow or went in circles', '🌀'),
+    'broke_working': ('Broke something that worked', '💥'), 'environment': ('Tooling or environment', '🔌'),
+}
+FAULTS = {'agent': ('The agent got a clear ask wrong', '#fb7185'), 'mixed': ('Both', '#fbbf24'),
+          'request': ('Your request was vague or missing context', '#38bdf8')}
 LESSONS = {
     'verify': 'Verify the result before claiming it works.',
     'scope': 'Keep edits focused on the requested change.',
@@ -702,49 +710,50 @@ def render(out, sessions, days, sample, results, descriptors=None):
         private.append(slide('delegate', '#fb7185', 'Your temper', 'How Abusive Are You?', lead, body))
 
     trigger_line = ''
-    breakdown = {'Type of work': {}, 'How you steered': {}, 'Time of day': {}, 'Message length': {}, 'Session length': {}}
-    for session, answers in results:
-        rate = frustration(answers)
-        if rate is None:
-            continue
-        choice = answers.get('work', {}).get('choice')
-        if choice in WORK:
-            breakdown['Type of work'].setdefault(WORK[choice], []).append(rate)
-        if session['id'] in by_session:
-            breakdown['How you steered'].setdefault(STYLES[by_session[session['id']]], []).append(rate)
-        started = timestamp_of(session)
-        if started is not None:
-            hour = started.hour
-            breakdown['Time of day'].setdefault(
-                'Morning (5am–noon)' if 5 <= hour < 12 else 'Afternoon (noon–5pm)' if 12 <= hour < 17
-                else 'Evening (5–10pm)' if 17 <= hour < 22 else 'Late night (10pm–5am)', []).append(rate)
-        size = user_message_length(session)
-        if size is not None:
-            breakdown['Message length'].setdefault(
-                'Terse (under 60 characters)' if size < 60 else 'Medium' if size < 200 else 'Long (200+ characters)', []).append(rate)
-        entries_n = len(session['state'])
-        breakdown['Session length'].setdefault(
-            'Short (under 20 entries)' if entries_n < 20 else 'Medium' if entries_n < 150 else 'Marathon (150+ entries)', []).append(rate)
-    shown = {title: sorted(((label, sum(v) / len(v), len(v)) for label, v in groups.items() if len(v) >= 3),
-                           key=lambda row: -row[1])
-             for title, groups in breakdown.items()}
-    shown = dict(list({title: rows for title, rows in shown.items() if len(rows) >= 2}.items())[:4])
-    everything = [(label, rate, n, title) for title, rows in shown.items() for label, rate, n in rows]
-    if len(everything) >= 4 and max(row[1] for row in everything) > min(row[1] for row in everything):
-        high = max(everything, key=lambda row: row[1])
-        low = min(everything, key=lambda row: row[1])
-        trigger_line = f'Most heated: {high[0].lower()} · calmest: {low[0].lower()}'
-        columns = ''
-        for title, rows in shown.items():
-            items = ''.join(
-                f'<li><span>{escape(label)}</span><strong>{rate:.0%}</strong>'
-                f'<div class="track" aria-hidden="true"><i style="width:{max(rate, 0.02):.0%};background:{"#fb7185" if (label, rate) == (high[0], high[1]) else "#38bdf8" if (label, rate) == (low[0], low[1]) else "#94a3b8"}"></i></div>'
-                f'<small>{n} sessions</small></li>' for label, rate, n in rows)
-            columns += f'<article class="style" style="--c:#fb7185"><h3>{title}</h3><ul class="bars brk">{items}</ul></article>'
-        private.append(slide('delegate', '#fb7185', 'Your triggers', 'When You Get Frustrated',
-                             f'Most heated during <strong>{escape(high[0].lower())}</strong> ({high[1]:.0%} of those sessions), '
-                             f'calmest during <strong>{escape(low[0].lower())}</strong> ({low[1]:.0%}). Share of sessions with frustrated or abusive messages.',
-                             f'<div class="grid4">{columns}</div>'))
+    heated = [(session, answers) for session, answers in results
+              if answers.get('tone', {}).get('choice') in ('frustrated', 'abusive')]
+    caused = Counter()
+    for session, answers in heated:
+        cause = answers.get('frustration_cause', {}).get('choice')
+        if cause in CAUSES:
+            caused[cause] += 1
+    faults = Counter()
+    fault_quotes = {}
+    for session, answers in heated:
+        answer = answers.get('request_fault', {})
+        fault = answer.get('choice')
+        if fault in FAULTS:
+            faults[fault] += 1
+            quotes = [where for where in evidence(answer) if where.get('role') == 'user']
+            if quotes and fault in ('request', 'mixed'):
+                fault_quotes.setdefault(fault, []).append(representative((session, quote) for quote in quotes))
+    cause_total, fault_total = sum(caused.values()), sum(faults.values())
+    if cause_total >= 3 and fault_total >= 3:
+        top_cause, top_n = caused.most_common(1)[0]
+        own = faults['request'] + faults['mixed']
+        trigger_line = f'Top trigger: {CAUSES[top_cause][0].lower()} · {own / fault_total:.0%} partly your own request'
+        cause_rows = ''.join(
+            f'<li><span>{CAUSES[key][1]} {escape(CAUSES[key][0])}</span><strong>{count / cause_total:.0%}</strong>'
+            f'<div class="track" aria-hidden="true"><i style="width:{max(count / cause_total, 0.02):.0%};background:'
+            f'{"#fb7185" if key == top_cause else "#38bdf8"}"></i></div></li>'
+            for key, count in caused.most_common(6))
+        fault_stack = ''.join(
+            f'<i style="flex:{max(faults[key] / fault_total * 100, 1):.1f};background:{FAULTS[key][1]}"></i>'
+            for key in FAULTS if faults[key])
+        fault_legend = ''.join(
+            f'<li><b style="background:{FAULTS[key][1]}"></b><strong>{faults[key] / fault_total:.0%}</strong> {escape(FAULTS[key][0])}</li>'
+            for key in FAULTS if faults[key])
+        def longest(options):
+            return max(options, key=lambda entry: min(len(expand_quote(*entry)), 300), default=None)
+        picks = [(longest(fault_quotes.get(key, [])), label) for key, label in (('request', 'Your request, too vague'), ('mixed', 'Your request, half the problem'))]
+        fault_html = (f'<div class="stack">{fault_stack}</div><ul class="legend">{fault_legend}</ul>'
+                      + ''.join(quote_card(entry, label, role=False) for entry, label in picks if entry))
+        lead = (f'Of {len(heated)} heated sessions, the biggest trigger was <strong>{escape(CAUSES[top_cause][0].lower())}</strong> '
+                f'({top_n / cause_total:.0%}). In <strong>{own / fault_total:.0%}</strong> of them, your own request played a part.')
+        private.append(slide('delegate', '#fb7185', 'Your triggers', 'Why You Get Frustrated', lead,
+                             f'<div class="grid2"><article class="style" style="--c:#fb7185"><h3>What set it off</h3>'
+                             f'<ul class="bars brk">{cause_rows}</ul></article>'
+                             f'<article class="style" style="--c:#fbbf24"><h3>Whose fault was it?</h3>{fault_html}</article></div>'))
 
     lessons = [(key, entries) for key, entries in categories(results, 'lesson', LESSONS) if len(entries) >= 2][:2]
     if lessons:
