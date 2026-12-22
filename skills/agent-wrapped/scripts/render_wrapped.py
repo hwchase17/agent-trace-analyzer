@@ -633,6 +633,9 @@ def render(out, sessions, days, sample, results, descriptors=None):
                     f'<div><h3>{ARCHETYPES[key][0]}</h3><b>{percent(counts.get(key, 0), n)}</b>'
                     f'<p>{ARCHETYPES[key][2]}</p></div></div></article>')
 
+        left_total = counts.get('pair', 0) + counts.get('delegator', 0)
+        right_total = counts.get('foreman', 0) + counts.get('architect', 0)
+
         def column(top, bottom):
             a, b = counts.get(top, 0), counts.get(bottom, 0)
             if a + b == 0:
@@ -650,9 +653,12 @@ def render(out, sessions, days, sample, results, descriptors=None):
             lead = (f"You don't have one style. You are {ARCHETYPES[top_key][0]} {percent(top_count, n)} of the time"
                     + (f' and {ARCHETYPES[second[0]][0]} {percent(second[1], n)}.' if second else '.'))
         private.append(slide('delegate', '#22d3ee', 'Your style', 'How You Delegate', lead,
-                             '<div class="mosaic-wrap"><span class="ax y"><span>Hands-off</span><b>Steering</b><span>Hands-on</span></span>'
+                             f'<div class="mosaic-wrap"><span class="ax y">'
+                             f'<span style="flex:{max(counts.get("pair", 0), 1)} 1 0">Hands-on</span>'
+                             f'<span style="flex:{max(counts.get("delegator", 0), 1)} 1 0">Hands-off</span></span>'
                              '<div class="mosaic">' + column('pair', 'delegator') + column('foreman', 'architect') + '</div>'
-                             '<span class="ax x"><span>Plans little</span><b>Planning</b><span>Plans a lot</span></span></div>'))
+                             f'<span class="ax x"><span style="flex:{max(left_total, 1)} 1 0">Plans little</span>'
+                             f'<span style="flex:{max(right_total, 1)} 1 0">Plans a lot</span></span></div>'))
 
     tone = {}
     for session, answers in results:
