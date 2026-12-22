@@ -731,7 +731,7 @@ def render(out, sessions, days, sample, results, descriptors=None):
     if cause_total >= 3 and fault_total >= 3:
         top_cause, top_n = caused.most_common(1)[0]
         own = faults['request'] + faults['mixed']
-        trigger_line = f'Top trigger: {CAUSES[top_cause][0].lower()} · {own / fault_total:.0%} partly your own request'
+        trigger_line = f'Top trigger: {CAUSES[top_cause][0].lower()} · {own / fault_total:.0%} partly your own fault'
         cause_rows = ''.join(
             f'<li><span>{CAUSES[key][1]} {escape(CAUSES[key][0])}</span><strong>{count / cause_total:.0%}</strong>'
             f'<div class="track" aria-hidden="true"><i style="width:{max(count / cause_total, 0.02):.0%};background:'
