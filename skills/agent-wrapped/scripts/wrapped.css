@@ -242,7 +242,7 @@ background:linear-gradient(135deg,#2a1a6e,#0e3a6e 55%,#0b6f7a);border:1px solid 
 .quadgrid .ax.top{order:-2;text-align:center}.quadgrid .ax.bottom{order:3;text-align:center}.quadgrid .ax.left,.quadgrid .ax.right{display:none}
 
 .mosaic-wrap{display:grid;gap:6px}
-.mosaic{display:flex;gap:6px;height:clamp(220px,50vh,420px)}
+.mosaic{display:flex;gap:6px;height:clamp(240px,58vh,480px)}
 .qcol{display:flex;flex-direction:column;gap:6px;min-width:0}
 .mosaic .quad{display:block;container-type:size;min-height:0;padding:0;border-top:0;background:color-mix(in srgb,var(--c) 18%,#0c1022);border:1px solid color-mix(in srgb,var(--c) 55%,transparent);border-radius:14px;overflow:hidden}
 .qin{display:flex;gap:10px;align-items:flex-start;padding:10px 12px}
@@ -258,3 +258,6 @@ background:linear-gradient(135deg,#2a1a6e,#0e3a6e 55%,#0b6f7a);border:1px solid 
 .mosaic-wrap .ax.y{grid-row:1;grid-column:1;writing-mode:vertical-rl;transform:rotate(180deg);display:flex;justify-content:space-between;text-align:left}
 .mosaic-wrap .mosaic{grid-row:1;grid-column:2}
 .mosaic-wrap .ax.x{grid-row:2;grid-column:2}
+
+.mosaic-wrap .ax b{color:var(--ink,#e8ecff);font-weight:700}
+.mosaic-wrap .ax.y{justify-content:space-between}
