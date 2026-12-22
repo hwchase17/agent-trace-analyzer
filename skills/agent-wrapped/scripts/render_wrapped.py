@@ -652,7 +652,7 @@ def render(out, sessions, days, sample, results, descriptors=None):
         note = (f'On average your opening requests are {PLAN_WORDS[min(3, round(plan_mean))]} and you are '
                 f'{STEER_WORDS[min(3, round(steer_mean))]} while the agent works. Raven scored both for each of {n} sessions.')
         private.append(slide('delegate', '#22d3ee', 'Your style', 'How You Delegate', lead,
-                             '<div class="mosaic-wrap"><span class="ax y">Hands-on ↑ &nbsp; ↓ Hands-off</span>'
+                             '<div class="mosaic-wrap"><span class="ax y"><span>Hands-off</span><span>Hands-on ↑</span></span>'
                              '<div class="mosaic">' + column('pair', 'delegator') + column('foreman', 'architect') + '</div>'
                              '<span class="ax x"><span>← Plans little</span><span>Plans a lot →</span></span></div>'
                              + f'<p class="count">Box area is proportional to the share of sessions. {escape(note)}</p>'))
