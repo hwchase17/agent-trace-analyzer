@@ -5,6 +5,7 @@ from hashlib import sha256
 from html import escape
 import datetime as dt
 import json
+from urllib.parse import quote as url_quote
 import os
 import re
 
@@ -576,6 +577,75 @@ SLIDE_SCRIPT = """(() => {
     show(index + (event.key === 'ArrowLeft' ? -1 : 1));
     window.scrollTo(0, 0);
   });
+
+  const shareData = document.getElementById('share-data');
+  const saveButton = document.querySelector('[data-share-image]');
+  if (shareData && saveButton) saveButton.addEventListener('click', () => {
+    const d = JSON.parse(shareData.textContent);
+    const W = 1080, H = 1350, P = 72, canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    const c = canvas.getContext('2d');
+    const font = (size, weight) => { c.font = (weight || 400) + ' ' + size + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif'; };
+    const round = (x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); };
+    const bg = c.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#2a1a6e'); bg.addColorStop(0.55, '#0e3a6e'); bg.addColorStop(1, '#0b6f7a');
+    c.fillStyle = bg; c.fillRect(0, 0, W, H);
+    c.textBaseline = 'alphabetic';
+    let y = 112;
+    font(26, 700); c.fillStyle = '#c7d2fe'; c.fillText(('RAVEN-1 · ' + d.period).toUpperCase(), P, y);
+    y += 112; font(116, 800); c.fillStyle = '#ffffff'; c.fillText('Agent ', P, y);
+    const lead = c.measureText('Agent ').width, grad = c.createLinearGradient(P + lead, 0, P + lead + 520, 0);
+    grad.addColorStop(0, '#c4b5fd'); grad.addColorStop(0.55, '#67e8f9'); grad.addColorStop(1, '#86efac');
+    c.fillStyle = grad; c.fillText('Wrapped', P + lead, y);
+    y += 50; font(25, 400); c.fillStyle = '#dbe4ff'; c.fillText(d.coverage, P, y);
+    const heading = (text) => { y += 78; font(42, 800); c.fillStyle = '#ffffff'; c.fillText(text, P, y); };
+    if (d.mix.length) {
+      heading('Your collaboration mix');
+      if (d.style) { y += 50; font(34, 700); c.fillStyle = '#ffffff'; c.fillText(d.style, P, y); }
+      y += 36; let x = P; const width = W - 2 * P;
+      c.save(); round(P, y, width, 30, 15); c.clip();
+      d.mix.forEach((row) => { const w = width * Math.max(row[1], 0.01); c.fillStyle = row[2]; c.fillRect(x, y, w, 30); x += w; });
+      c.restore();
+      y += 30;
+      d.mix.forEach((row, i) => {
+        const col = i % 2, line = Math.floor(i / 2), lx = P + col * ((W - 2 * P) / 2), ly = y + 46 + line * 42;
+        c.fillStyle = row[2]; c.beginPath(); c.arc(lx + 9, ly - 9, 9, 0, 7); c.fill();
+        font(27, 800); c.fillStyle = '#ffffff'; const pct = row[3] + ' '; c.fillText(pct, lx + 28, ly);
+        font(27, 400); c.fillStyle = '#dbe4ff'; c.fillText(row[0], lx + 28 + c.measureText(pct).width + 4, ly);
+      });
+      y += 46 + Math.floor((d.mix.length - 1) / 2) * 42;
+    }
+    if (d.work.length) {
+      heading('What brought you back');
+      d.work.forEach((row) => {
+        y += 50; font(28, 400); c.fillStyle = '#ffffff'; c.fillText(row[0], P, y);
+        font(28, 800); c.textAlign = 'right'; c.fillText(row[1] + ' / ' + d.total, W - P, y); c.textAlign = 'left';
+        y += 16; c.fillStyle = '#ffffff2a'; round(P, y, W - 2 * P, 12, 6); c.fill();
+        c.fillStyle = '#ffffff'; round(P, y, Math.max(12, (W - 2 * P) * row[1] / d.total), 12, 6); c.fill(); y += 12;
+      });
+    }
+    if (d.score) {
+      heading('Frustration score');
+      y += 92; font(104, 800); c.fillStyle = '#ffffff'; c.fillText(String(d.score.n), P, y);
+      const sw = c.measureText(String(d.score.n)).width;
+      font(32, 400); c.fillStyle = '#dbe4ff'; c.fillText('/ 100', P + sw + 14, y);
+      font(36, 800); c.fillStyle = '#ffffff'; c.fillText(d.score.face + ' ' + d.score.rank, P + sw + 130, y);
+      if (d.trigger) { y += 44; font(25, 400); c.fillStyle = '#dbe4ff'; c.fillText(d.trigger, P, y); }
+    }
+    y += 66; c.fillStyle = '#ffffff33'; c.fillRect(P, y - 36, W - 2 * P, 2);
+    font(27, 800); c.fillStyle = '#ffffff'; const label = 'Busiest day: ', labelWidth = c.measureText(label).width;
+    c.fillText(label, P, y); font(27, 400); c.fillText(d.busiest, P + labelWidth, y);
+    const out = document.createElement('canvas');
+    out.width = W; out.height = Math.min(H, y + P);
+    out.getContext('2d').drawImage(canvas, 0, 0);
+    out.toBlob((blob) => {
+      if (!blob) return;
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob); link.download = 'agent-wrapped.png';
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+    }, 'image/png');
+  });
   show(Math.max(0, Math.min(slides.length - 1, (parseInt(location.hash.slice(1), 10) || 1) - 1)));
   nav.hidden = false;
   fit(slides[index]);
@@ -589,7 +659,7 @@ SLIDE_NAV = """<nav class="slide-nav" aria-label="Slideshow" hidden>
 CSS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'wrapped.css'), encoding='utf-8').read()
 
 
-def page(period, headline_stats, body):
+def page(period, headline_stats, body, share_json=''):
     top = (f'<header data-slide class="hero"><div class="fit"><p class="kicker">Raven-1 · {period}</p><h1>Agent <em>Wrapped</em></h1>'
            f'<p class="lead">Every session, read by Raven. Here is how you really work with your agents.</p>'
            f'{headline_stats}</div></header>{body}')
@@ -597,7 +667,7 @@ def page(period, headline_stats, body):
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{SLIDE_CSP}'">
 <title>Agent Wrapped</title><style>{CSS}</style></head><body><main class="slideshow">
-{SLIDE_NAV}{top}</main>{trace_data()}<script>{SLIDE_SCRIPT}</script></body></html>'''
+{SLIDE_NAV}{top}</main>{share_json}{trace_data()}<script>{SLIDE_SCRIPT}</script></body></html>'''
 
 
 def render(out, sessions, days, sample, results, descriptors=None):
@@ -923,12 +993,36 @@ def render(out, sessions, days, sample, results, descriptors=None):
     busiest = Counter(session['day'] for session in sessions).most_common(1)[0][1]
     card += (f'<p class="fun-stat"><strong>Busiest day:</strong> {busiest:,} '
              f'{"session" if busiest == 1 else "sessions"} started</p>')
+    style_name = ARCHETYPES[delegation[0][0]][0] if delegation and delegation[0][1] / max(len(points), 1) >= 0.4 else None
+    share = {'period': period, 'coverage': coverage, 'style': style_name, 'total': total, 'busiest': f'{busiest:,} sessions started'
+             if busiest != 1 else '1 session started',
+             'mix': [[STYLES[key], count / max(total, 1), STYLE_COLORS[key], percent(count, max(total, 1)).replace('&lt;', '<')]
+                     for key, count in delegation] + (
+                 [['Too short to place', (total - sum(count for _, count in delegation)) / max(total, 1), '#475569',
+                   percent(total - sum(count for _, count in delegation), max(total, 1)).replace('&lt;', '<')]]
+                 if total - sum(count for _, count in delegation) else []) if delegation else [],
+             'work': [[WORK[key], len(entries)] for key, entries in work],
+             'score': {'n': scored[0], 'rank': scored[1], 'face': scored[2]} if scored else None,
+             'trigger': trigger_line or None}
+    pieces = []
+    if style_name:
+        pieces.append(style_name)
+    if work:
+        pieces.append(f'mostly {WORK[work[0][0]].lower()}')
+    if scored:
+        pieces.append(f'frustration score {scored[0]}/100 {scored[2]} {scored[1]}')
+    tweet = 'My #AgentWrapped, read by Raven-1' + (': ' + ' · '.join(pieces) if pieces else '')
+    tweet_url = "https://x.com/intent/post?text=" + url_quote(tweet)
+    share_json = ('<script type="application/json" id="share-data">'
+                  + json.dumps(share, ensure_ascii=False).replace('<', '\\u003c').replace('&', '\\u0026') + '</script>')
     body += ('<section data-slide class="share-slide" style="--a:#a78bfa"><div class="fit">'
              '<div class="share-card">'
              f'<p class="kicker">Raven-1 · {period}</p><h1>Agent <em>Wrapped</em></h1>'
              f'<p class="coverage">{coverage}</p>{card}</div>'
+             '<div class="share-actions"><button type="button" data-share-image>Save image</button>'
+             f'<a href="{escape(tweet_url)}" target="_blank" rel="noopener noreferrer">Post on X</a></div>'
              '</div></section>')
-    contents = page(period, stats(sessions, days), body)
+    contents = page(period, stats(sessions, days), body, share_json)
     with os.fdopen(os.open(out / 'wrapped.html', os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
                    'w', encoding='utf-8') as file:
         file.write(contents)

@@ -272,3 +272,8 @@ background:linear-gradient(135deg,#2a1a6e,#0e3a6e 55%,#0b6f7a);border:1px solid 
 @media(max-width:46rem){.grid2{grid-template-columns:1fr}}
 
 .grid2 .brk li{padding-block:clamp(4px,1.2vh,10px)}
+
+.share-actions{display:flex;gap:10px;justify-content:center;margin-top:clamp(8px,1.6vh,14px)}
+.share-actions button,.share-actions a{font:inherit;font-weight:700;padding:10px 20px;border-radius:999px;border:1px solid var(--line);background:#ffffff14;color:#fff;text-decoration:none;cursor:pointer}
+.share-actions a{background:linear-gradient(90deg,#7c5cff,#22d3ee);color:#06101f;border-color:transparent}
+.share-actions button:hover,.share-actions a:hover{filter:brightness(1.12)}
