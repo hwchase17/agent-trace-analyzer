@@ -924,10 +924,10 @@ def render(out, sessions, days, sample, results, descriptors=None):
     card += (f'<p class="fun-stat"><strong>Busiest day:</strong> {busiest:,} '
              f'{"session" if busiest == 1 else "sessions"} started</p>')
     body += ('<section data-slide class="share-slide" style="--a:#a78bfa"><div class="fit">'
-             '<p class="kicker">Share this one</p><div class="share-card">'
+             '<div class="share-card">'
              f'<p class="kicker">Raven-1 · {period}</p><h1>Agent <em>Wrapped</em></h1>'
              f'<p class="coverage">{coverage}</p>{card}</div>'
-             '<p class="count">Aggregate only: no quotes, paths or project names. Screenshot this slide to share it.</p></div></section>')
+             '</div></section>')
     contents = page(period, stats(sessions, days), body)
     with os.fdopen(os.open(out / 'wrapped.html', os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
                    'w', encoding='utf-8') as file:
