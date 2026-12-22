@@ -1,0 +1,25 @@
+{
+  "frustration_cause": {
+    "type": "choice",
+    "instructions": "The human showed frustration or anger at the agent in this session. What was the main thing that set it off? Judge only the moment of frustration, using the human's messages and what the agent did just before. Quote the human's frustrated message.",
+    "criteria": {
+      "ignored_instruction": "The agent did not follow an explicit instruction or constraint the human had already given.",
+      "false_done": "The agent said it was finished or working, but it was not (claimed success without verifying, or left it broken).",
+      "repeated_mistake": "The agent made the same mistake again after being corrected.",
+      "misread_intent": "The agent misunderstood what the human wanted and went the wrong way.",
+      "off_scope": "The agent changed or built things the human did not ask for.",
+      "slow_loop": "The agent was slow, went in circles, or kept retrying the same thing.",
+      "broke_working": "The agent broke something that had been working.",
+      "environment": "A tooling, environment, permissions or infrastructure problem, not the agent's reasoning."
+    }
+  },
+  "request_fault": {
+    "type": "choice",
+    "instructions": "The human showed frustration at the agent in this session. At that moment, was the problem the agent's mistake or the human's own request? Look at the human's request just before the agent went wrong. Quote the human's request when the answer is request or mixed.",
+    "criteria": {
+      "agent": "The request was clear and sufficient, and the agent got it wrong anyway.",
+      "request": "The request was vague, ambiguous, contradictory, or left out context the agent needed, so the agent's result was a reasonable reading of it.",
+      "mixed": "The request left room for error, and the agent also made an avoidable mistake."
+    }
+  }
+}

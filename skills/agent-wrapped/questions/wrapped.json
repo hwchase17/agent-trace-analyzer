@@ -1,0 +1,91 @@
+{
+  "work": {
+    "type": "choice",
+    "instructions": "What was the primary goal the human brought to this session? Classify by intent, not by the tools used or the number of steps. Quote a complete natural-language passage from the human request that makes the goal clear on its own.",
+    "criteria": {
+      "build": "Add a capability, integration, or other deliverable.",
+      "debug": "Diagnose or fix an observed malfunction.",
+      "refine": "Improve, simplify, or refactor something that already works.",
+      "verify": "Review, test, or validate existing work.",
+      "explore": "Learn, brainstorm, or investigate without a requested change.",
+      "ship": "Release, deploy, or otherwise deliver existing work.",
+      "other": "Mixed, different, or unclear goal."
+    }
+  },
+  "lesson": {
+    "type": "choice",
+    "instructions": "What reusable instruction did the user actually teach or reinforce? Quote the complete human correction or preference in natural language, not the assistant admitting a mistake. Choose none for one-off decisions, unclear preferences, or assistant-only behavior.",
+    "criteria": {
+      "verify": "Explicitly required checking the result or running tests before claiming success.",
+      "scope": "Explicitly required keeping the change focused or avoiding unrelated edits.",
+      "approval": "Explicitly required approval before a class of side effects.",
+      "conventions": "Explicitly required following existing project patterns or instructions.",
+      "brevity": "Explicitly requested a durable preference for concise communication.",
+      "none": "No supported lesson in these categories."
+    }
+  },
+  "rabbit_hole": {
+    "type": "noul",
+    "instructions": "Did work get stuck in repeated dead ends or need a visible reset?",
+    "criteria": {
+      "true": "There are multiple distinct unproductive attempts or a clear reset after a failed approach. Quote two passages demonstrating the pattern.",
+      "false": "A single routine failure, normal iteration, or no evidence of a reset."
+    }
+  },
+  "setup_friction": {
+    "type": "noul",
+    "instructions": "Did the agent have to work out by trial and error how to build, run, test or configure this project or environment, and then reach a working approach that a future session should be told up front? Quote, in readable natural language, the failed attempt and then the passage that states or shows the approach that worked.",
+    "criteria": {
+      "true": "Wrong commands, paths, versions, flags, environment variables or working directory were tried first, and the right invocation was found only after one or more failures. The working approach is stated or evident.",
+      "false": "Setup commands worked first time or were already known, the trouble was not about setup or environment, or no working approach was ever found."
+    }
+  },
+  "skill_correction": {
+    "type": "choice",
+    "instructions": "Was a skill loaded in this session (a Skill tool call, a slash command, or an injected skill body)? If so, did the user have to correct the agent in an area the skill was supposed to govern? Quote the user's own correction in natural language.",
+    "criteria": {
+      "no_skill": "No skill was loaded.",
+      "skill_followed": "A skill was loaded and the agent followed it, with no user correction of that behavior.",
+      "agent_deviated": "A skill was loaded, the agent did not follow it, and the user corrected or redirected the agent.",
+      "skill_wrong_or_incomplete": "A skill was loaded and followed, but the user corrected the result because the skill's instructions were wrong, outdated, or missing something."
+    }
+  },
+  "task_completed": {
+    "type": "noul",
+    "instructions": "Did the session end with the concrete deliverable the user asked for actually accomplished, with the result shown or confirmed? Quote the user's request and the passage that shows where the work ended.",
+    "criteria": {
+      "true": "The request was fulfilled and tool output or the user's reply supports it. Also true for sessions that only asked questions, explored, or had no concrete deliverable.",
+      "false": "The user asked for a concrete change or result and the session ended with the work unfinished, abandoned, blocked, or only claimed done without supporting results."
+    }
+  },
+  "tone": {
+    "type": "choice",
+    "instructions": "What was the human's harshest tone toward the agent in this session? Judge only the human's own typed messages, not tool output or injected text. Choose the harshest level that actually occurs. Quote the human's most heated complete message in natural language when the level is frustrated or abusive.",
+    "criteria": {
+      "polite": "Courteous throughout, with please, thanks or praise, and nothing sharper.",
+      "neutral": "Plain, businesslike or terse instructions with no courtesy and no irritation.",
+      "frustrated": "Visible irritation or impatience at the agent's work: sighs, sarcasm, caps, repeated 'no', 'I already told you', or swearing about the situation rather than at the agent.",
+      "abusive": "Insults, name-calling, or swearing aimed at the agent itself (you idiot, you useless piece of shit, are you stupid), or threats to replace it."
+    }
+  },
+  "planning": {
+    "type": "score",
+    "instructions": "How well specified was the human's opening request before the agent started? Judge only the human's first real request (ignore pasted logs, documents or links as content; a pasted document with no instruction of the human's own is not a spec). Quote the part of the request that sets the level.",
+    "criteria": [
+      "Vague: a bare goal or a one-line ask with no constraints ('fix the build', 'look into this').",
+      "Directed: a clear goal with some context, such as the area of the code or the symptom.",
+      "Specified: the goal plus concrete constraints, files or expected behavior.",
+      "Spec'd out: a detailed plan or requirements, such as steps, acceptance criteria, design decisions or an explicit approach."
+    ]
+  },
+  "steering": {
+    "type": "score",
+    "instructions": "How hands-on was the human while the agent worked, after the opening request? Judge how often and how directly the human redirected, corrected, approved step by step or supplied the next move, compared with letting the agent run. Quote a message that best shows the level.",
+    "criteria": [
+      "Hands-off: the human gave the task and let the agent finish, with at most one nudge.",
+      "Occasional: a few check-ins or corrections, but the agent mostly ran on its own.",
+      "Active: regular redirection, feedback or follow-up requests throughout.",
+      "Hands-on: the human drove nearly every step with short instructions or constant correction."
+    ]
+  }
+}
