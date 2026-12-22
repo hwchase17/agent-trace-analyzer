@@ -266,7 +266,7 @@ background:linear-gradient(135deg,#2a1a6e,#0e3a6e 55%,#0b6f7a);border:1px solid 
 .mosaic-wrap .ax.x{display:flex;gap:6px;justify-content:stretch}
 .mosaic-wrap .ax.x>span{text-align:center;min-width:0;white-space:nowrap}
 .mosaic-wrap .ax.y{display:flex;flex-direction:column;gap:6px;writing-mode:horizontal-tb;transform:none}
-.mosaic-wrap .ax.y>span{writing-mode:vertical-rl;transform:rotate(180deg);text-align:center;min-height:0;white-space:nowrap}
+.mosaic-wrap .ax.y>span{writing-mode:vertical-rl;transform:rotate(180deg);text-align:center;min-height:max-content;white-space:nowrap}
 
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:clamp(10px,2vw,20px)}
 @media(max-width:46rem){.grid2{grid-template-columns:1fr}}
