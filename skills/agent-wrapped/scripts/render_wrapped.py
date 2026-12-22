@@ -780,6 +780,7 @@ def render(out, sessions, days, sample, results, descriptors=None):
         private.append(slide('delegate', '#fb7185', 'Your temper', 'How Abusive Are You?', lead, body))
 
     trigger_line = ''
+    own_share = None
     heated = [(session, answers) for session, answers in results
               if answers.get('tone', {}).get('choice') in ('frustrated', 'abusive')]
     caused = Counter()
@@ -801,6 +802,7 @@ def render(out, sessions, days, sample, results, descriptors=None):
     if cause_total >= 3 and fault_total >= 3:
         top_cause, top_n = caused.most_common(1)[0]
         own = faults['request'] + faults['mixed']
+        own_share = own / fault_total
         trigger_line = f'Top trigger: {CAUSES[top_cause][0].lower()} · {own / fault_total:.0%} partly your own fault'
         cause_rows = ''.join(
             f'<li><span>{CAUSES[key][1]} {escape(CAUSES[key][0])}</span><strong>{count / cause_total:.0%}</strong>'
@@ -1004,14 +1006,16 @@ def render(out, sessions, days, sample, results, descriptors=None):
              'work': [[WORK[key], len(entries)] for key, entries in work],
              'score': {'n': scored[0], 'rank': scored[1], 'face': scored[2]} if scored else None,
              'trigger': trigger_line or None}
-    pieces = []
+    lines = ['My Agent Wrapped 🎁']
     if style_name:
-        pieces.append(style_name)
+        lines.append(f'🧭 {style_name} ({percent(delegation[0][1], len(points)).replace("&lt;", "<")})')
     if work:
-        pieces.append(f'mostly {WORK[work[0][0]].lower()}')
+        lines.append(f'🛠 Mostly {WORK[work[0][0]].lower()}')
     if scored:
-        pieces.append(f'frustration score {scored[0]}/100 {scored[2]} {scored[1]}')
-    tweet = 'My #AgentWrapped, read by Raven-1' + (': ' + ' · '.join(pieces) if pieces else '')
+        lines.append(f'{scored[2]} {scored[1]}: {scored[0]}/100')
+    if own_share is not None:
+        lines.append(f'😅 {own_share:.0%} of my frustration was partly my fault')
+    tweet = '\n'.join(lines) + '\n\n#AgentWrapped'
     tweet_url = "https://x.com/intent/post?text=" + url_quote(tweet)
     share_json = ('<script type="application/json" id="share-data">'
                   + json.dumps(share, ensure_ascii=False).replace('<', '\\u003c').replace('&', '\\u0026') + '</script>')
