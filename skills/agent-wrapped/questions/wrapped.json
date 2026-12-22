@@ -67,5 +67,25 @@
       "frustrated": "Visible irritation or impatience at the agent's work: sighs, sarcasm, caps, repeated 'no', 'I already told you', or swearing about the situation rather than at the agent.",
       "abusive": "Insults, name-calling, or swearing aimed at the agent itself (you idiot, you useless piece of shit, are you stupid), or threats to replace it."
     }
+  },
+  "planning": {
+    "type": "score",
+    "instructions": "How well specified was the human's opening request before the agent started? Judge only the human's first real request (ignore pasted logs, documents or links as content; a pasted document with no instruction of the human's own is not a spec). Quote the part of the request that sets the level.",
+    "criteria": [
+      "Vague: a bare goal or a one-line ask with no constraints ('fix the build', 'look into this').",
+      "Directed: a clear goal with some context, such as the area of the code or the symptom.",
+      "Specified: the goal plus concrete constraints, files or expected behavior.",
+      "Spec'd out: a detailed plan or requirements, such as steps, acceptance criteria, design decisions or an explicit approach."
+    ]
+  },
+  "steering": {
+    "type": "score",
+    "instructions": "How hands-on was the human while the agent worked, after the opening request? Judge how often and how directly the human redirected, corrected, approved step by step or supplied the next move, compared with letting the agent run. Quote a message that best shows the level.",
+    "criteria": [
+      "Hands-off: the human gave the task and let the agent finish, with at most one nudge.",
+      "Occasional: a few check-ins or corrections, but the agent mostly ran on its own.",
+      "Active: regular redirection, feedback or follow-up requests throughout.",
+      "Hands-on: the human drove nearly every step with short instructions or constant correction."
+    ]
   }
 }

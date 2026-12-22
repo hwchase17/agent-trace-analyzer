@@ -68,7 +68,7 @@ The same plugin includes the `agent-wrapped` skill. For a manual install, copy
 By default, Wrapped **uploads all eligible transcripts** in scope to OpenRouter and
 LangChain's raven-1 service (US), one request per session.
 Use `--preview` to check the scope first, or `--limit N` to review a smaller sample.
-Raven asks preset questions about what you worked on, how you delegated (measured from the transcripts as a plan-vs-steer grid), what you kept
+Raven asks preset questions about what you worked on, how you delegated (scored by Raven on how much you plan up front and how much you steer), what you kept
 teaching the agent, setup friction, skills to fix, unfinished work, tone, and standout sessions. After the run, the agent reads private excerpts and adds short descriptors (ready-to-paste `CLAUDE.md` lines, suggested skill edits), then re-renders locally without uploading again. Wrapped writes a private HTML slideshow with one insight per slide and
 transcript evidence. **View trace** opens the cited entry and nearby transcript context offline.
 The last slide is a share card with aggregate categories only, no quotes, paths, or project names. Screenshot it to share.
