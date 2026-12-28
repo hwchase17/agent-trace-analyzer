@@ -12,7 +12,7 @@ Use **raven-1** to help produce a "wrapped" report of your coding agent usage
 Install the skills from here and run agent wrapped: https://github.com/hwchase17/agent-trace-analyzer
 ```
 
-<img width="203" height="226" alt="image (19)" src="https://github.com/user-attachments/assets/adb2ab66-de3e-4ded-ad32-ee9288f2c7d8" />
+<img width="412" height="504" alt="image (19)" src="https://github.com/user-attachments/assets/adb2ab66-de3e-4ded-ad32-ee9288f2c7d8" />
 
 ## Install
 
